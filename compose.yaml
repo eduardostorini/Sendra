@@ -1,0 +1,80 @@
+services:
+  web:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "17483:17483"
+    environment: &sendra-env
+      DATABASE_URL: postgresql+psycopg://sendra:${POSTGRES_PASSWORD:-sendra_dev}@postgres:5432/sendra
+      REDIS_URL: redis://redis:6379/0
+      SECRET_KEY: ${SECRET_KEY:-change-this-in-production}
+      UPLOAD_FOLDER: /app/uploads
+      POINTS_EVENT_TOKEN: ${POINTS_EVENT_TOKEN:-}
+      POINTS_WEBHOOK_URL: ${POINTS_WEBHOOK_URL:-}
+      POINTS_WEBHOOK_TOKEN: ${POINTS_WEBHOOK_TOKEN:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURITY: ${SMTP_SECURITY:-starttls}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+    volumes:
+      - uploads:/app/uploads
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:17483/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+  worker:
+    build: .
+    restart: unless-stopped
+    command: ["celery", "-A", "celery_worker.celery_app", "worker", "--loglevel=INFO", "--concurrency=2"]
+    environment: *sendra-env
+    volumes:
+      - uploads:/app/uploads
+    depends_on:
+      web:
+        condition: service_healthy
+  flower:
+    build: .
+    restart: unless-stopped
+    profiles: ["dev"]
+    command: ["celery", "-A", "celery_worker.celery_app", "flower", "--port=5555"]
+    environment: *sendra-env
+    ports:
+      - "127.0.0.1:17486:5555"
+    depends_on: [redis]
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: sendra
+      POSTGRES_USER: sendra
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-sendra_dev}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sendra -d sendra"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+volumes:
+  postgres_data:
+  redis_data:
+  uploads:
+

@@ -1,0 +1,43 @@
+<link rel="stylesheet" href="{{ url_for('static', filename='css/contact-notes.css') }}">
+<section class="timeline-card contact-notes" id="notes" aria-labelledby="notes-title">
+  <div class="card-title">
+    <h2 id="notes-title">Notes <span class="count-badge">{{ notes.total }}</span></h2>
+  </div>
+  {% if notes.items %}
+    <ol class="note-history">
+      {% for note in notes.items|reverse %}
+        {% set number = notes.total - (notes.page - 1) * notes.per_page - loop.revindex0 %}
+        <li id="note-{{ note.id }}" value="{{ number }}">
+          <div class="note-meta">
+            <strong>Note #{{ number }}</strong>
+            <time datetime="{{ note.created_at.strftime('%Y-%m-%dT%H:%M:%SZ') }}">
+              {{ note.created_at.strftime('%b %d, %Y · %H:%M UTC') }}
+            </time>
+          </div>
+          <p>{{ note.body }}</p>
+        </li>
+      {% endfor %}
+    </ol>
+  {% elif not notes.total %}
+    <p class="note-empty">No notes yet.</p>
+  {% endif %}
+  {% if notes.pages > 1 %}
+    <nav aria-label="Note history" class="note-pages">
+      {% if notes.has_next %}
+        <a href="{{ url_for('contacts.detail',contact_id=contact.id,notes_page=notes.next_num,_anchor='notes') }}">← Older notes</a>
+      {% endif %}
+      {% if notes.has_prev %}
+        <a href="{{ url_for('contacts.detail',contact_id=contact.id,notes_page=notes.prev_num,_anchor='notes') }}">Newer notes →</a>
+      {% endif %}
+    </nav>
+  {% endif %}
+  {% if not contact.deleted_at %}
+    <form method="post" action="{{ url_for('contacts.add_note', contact_id=contact.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label for="note-body">New note</label>
+      <textarea id="note-body" name="body" rows="3" required maxlength="10000"
+                placeholder="Add an observation or follow-up…"></textarea>
+      <button type="submit" class="btn primary compact">Add note</button>
+    </form>
+  {% endif %}
+</section>

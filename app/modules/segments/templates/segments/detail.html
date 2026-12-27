@@ -1,0 +1,49 @@
+{% extends 'segments/base.html' %}
+{% block directory %}
+<a class="back-link" href="{{ url_for('segments.index') }}">← Segments</a>
+<header class="page-heading">
+  <div>
+    <h1>{{ segment.name }} <span class="status status-{{ segment.status|lower }}">{{ segment.status }}</span></h1>
+    <p>{{ 'Dynamic' if segment.dynamic else 'Manual' }} · {{ '{:,}'.format(page.total) }} contacts</p>
+    {% if segment.description %}<p>{{ segment.description }}</p>{% endif %}
+  </div>
+  <div class="segment-actions">
+    <a class="btn" href="{{ url_for('segments.edit',segment_id=segment.id) }}">Edit segment</a>
+    {% if segment.dynamic %}
+      <form method="post" action="{{ url_for('segments.rebuild',segment_id=segment.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="btn primary"><i data-lucide="refresh-cw"></i>Rebuild</button>
+      </form>
+    {% else %}
+      <a class="btn primary" href="{{ url_for('contacts.import_contacts',segment_id=segment.id) }}"><i data-lucide="upload"></i>Import contacts</a>
+    {% endif %}
+  </div>
+</header>
+{% if segment.dynamic %}
+  <div class="data-card segment-summary">
+    <b>Match {{ segment.match }} conditions</b>
+    {% for rule in segment.rules %}
+      <span>{{ labels[rule.field] }} {{ rule.operator }} {{ names.get(rule.value,'') if rule.field=='segment' else rule.value }}</span>
+    {% endfor %}
+    {% if busy %}<p role="status">Updating in the background. The last saved list stays available until the worker finishes.</p>
+    {% elif segment.status=='Failed' %}<p role="alert">Could not update this list. Check the worker and select Rebuild to retry.</p>
+    {% elif segment.refreshed_at %}<p>Last built {{ segment.refreshed_at.strftime('%b %d, %Y at %H:%M UTC') }}</p>{% endif %}
+  </div>
+{% endif %}
+<section class="data-card">
+  {% if not segment.dynamic %}
+    <div class="toolbar">
+      <form class="segment-actions" method="post" action="{{ url_for('segments.membership',segment_id=segment.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="email" placeholder="Existing contact email" name="email" required aria-label="Existing contact email">
+        <button class="btn compact">Add member</button>
+      </form>
+    </div>
+  {% endif %}
+  {% include 'contacts/_directory.html' %}
+</section>
+<form method="post" action="{{ url_for('segments.delete',segment_id=segment.id) }}" onsubmit="return confirm('Delete this segment and its memberships? Contact records will be kept.')">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <button class="btn compact delete-segment">Delete segment</button>
+</form>
+{% endblock %}

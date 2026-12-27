@@ -1,0 +1,37 @@
+<link rel="stylesheet" href="{{ url_for('static', filename='css/points.css') }}">
+<section class="pt-profile" id="contact-points">
+  <div class="pt-bar">
+    <h3>Points</h3><a href="{{ url_for('points.index',tab='history',contact=contact.id) }}">History →</a>
+  </div>
+  <strong>{{ point_info.score }} <small>pts</small></strong>
+  {% if point_info.campaigns %}
+    <p><b>Campaigns</b> · {{ point_info.campaigns }}</p>
+  {% endif %}
+  {% if contact.tags %}
+    <p><b>Tags</b> · {{ contact.tags|map(attribute='name')|join(', ') }}</p>
+  {% endif %}
+  {% if not contact.deleted_at %}
+    <details>
+      <summary>Record activity</summary>
+      <form method="post" action="{{ url_for('points.update_contact',contact_id=contact.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <select name="type" aria-label="Activity">
+          {% for key,value in point_info.actions.items() %}<option value="{{ key }}">{{ value[1] }}</option>{% endfor %}
+        </select>
+        <input type="text" name="description" maxlength="300" placeholder="Activity details" aria-label="Activity details">
+        <button class="btn compact">Record activity</button>
+      </form>
+    </details>
+    <details>
+      <summary>Edit score</summary>
+      <form method="post" action="{{ url_for('points.update_contact',contact_id=contact.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="type" value="{{ point_info.adjust }}">
+        <input type="hidden" name="previous" value="{{ point_info.score }}">
+        <label>New total<input type="number" name="total" required min="-1000000" max="1000000" placeholder="New total"></label>
+        <input type="text" name="description" maxlength="300" placeholder="Reason" aria-label="Score change reason">
+        <button class="btn compact">Save score</button>
+      </form>
+    </details>
+  {% endif %}
+</section>

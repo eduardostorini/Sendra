@@ -1,0 +1,106 @@
+{% extends 'deals/base.html' %}
+{% from 'deals/_dialogs.html' import pipeline_editor, deal_editor with context %}
+{% block workspace %}
+<header class="deal-heading">
+  <div class="deal-line">
+    <h1>Deals</h1>
+    {% if pipeline %}<span class="deal-count">{{ '{:,}'.format(count) }}</span>{% endif %}
+  </div>
+  <div class="deal-line">
+    <button class="btn" data-open="new-pipeline">+ New pipeline</button>
+    {% if pipeline %}<button class="btn primary" data-open="deal-editor">+ Create deal</button>{% endif %}
+  </div>
+</header>
+{% if pipeline %}
+<section class="deal-bar">
+  <div class="deal-line">
+    <form method="get" class="pipeline-switch">
+      <i data-lucide="columns-3"></i>
+      <select name="pipeline" aria-label="Pipeline" onchange="this.form.submit()">
+        {% for item in choices %}<option value="{{ item.id }}" {{ 'selected' if item.id==pipeline.id }}>{{ item.name }}</option>{% endfor %}
+      </select>
+    </form>
+    <button class="btn compact" data-open="edit-pipeline"><i data-lucide="settings-2"></i>Manage stages</button>
+  </div>
+  <form class="deal-line" method="get">
+    <input type="hidden" name="pipeline" value="{{ pipeline.id }}">
+    <label class="deal-search"><i data-lucide="search"></i>
+      <input type="search" name="q" value="{{ term }}" aria-label="Search deals" placeholder="Search deals, contacts or owner…">
+    </label>
+    <button class="btn compact">Search</button>
+    {% if term %}<a href="{{ url_for('deals.board',pipeline=pipeline.id) }}" class="btn compact">Clear</a>{% endif %}
+  </form>
+</section>
+<div class="deal-totals">
+  {% for key,label in [('open','Open value'),('won','Won'),('lost','Lost')] %}
+    <span class="{{ key }}"><i></i>{{ label }} <strong>{{ totals[key]|deal_amount(pipeline.currency) }}</strong></span>
+  {% endfor %}
+</div>
+<div class="deal-board" aria-label="Pipeline board" data-currency="{{ pipeline.currency }}">
+  {% for stage in pipeline.stages %}
+    {% set cards = columns[stage.id] %}
+    <section class="deal-lane {{ stage.outcome }}" data-stage="{{ stage.id }}" data-kind="{{ stage.outcome }}" aria-label="{{ stage.name }}">
+      <header>
+        <div class="deal-line">
+          <i class="stage-dot"></i><h2>{{ stage.name }}</h2><span class="deal-count">{{ cards|length }}</span>
+          <button class="lane-add" data-open="deal-editor" data-target="{{ stage.id }}" title="Add deal to {{ stage.name }}" aria-label="Add deal to {{ stage.name }}">+</button>
+        </div>
+        <strong>{{ amounts[stage.id]|deal_amount(pipeline.currency) }}</strong>
+      </header>
+      <div class="deal-stack">
+        {% for item in cards %}
+          {% set contacts = item.people %}
+          <article class="deal-tile" draggable="true" data-revision="{{ item.revision }}" data-amount="{{ item.amount }}"
+                   data-move="{{ url_for('deals.move',deal_id=item.id) }}">
+            <div class="tile-heading">
+              <a draggable="false" href="{{ url_for('deals.detail',deal_id=item.id) }}">{{ item.name }}</a>
+              <button class="grip" type="button" title="Drag or move to another stage" aria-label="Move deal" data-open="move-deal">⠿</button>
+            </div>
+            {% if contacts %}<p>{{ contacts[0].company_name or contacts[0].full_name }}</p>{% endif %}
+            <b class="tile-amount">{{ item.amount|deal_amount(pipeline.currency) }}</b>
+            <footer>
+              <div class="deal-avatars">
+                {% for contact in contacts[:3] %}
+                  <span class="deal-avatar" title="{{ contact.full_name }}">{{ contact.initials }}</span>
+                {% endfor %}
+                {% if contacts|length > 3 %}<small>+{{ contacts|length-3 }}</small>{% endif %}
+                {% if not contacts %}<small>No contacts</small>{% endif %}
+              </div>
+              {% if item.close_date %}<time datetime="{{ item.close_date }}" title="Close date">{{ item.close_date.strftime('%b %d, %Y') }}</time>{% endif %}
+            </footer>
+            {% if item.owner %}<small>Owner · {{ item.owner }}</small>{% endif %}
+          </article>
+        {% endfor %}
+      </div>
+      <button class="add-here" data-open="deal-editor" data-target="{{ stage.id }}">+ Add deal</button>
+    </section>
+  {% endfor %}
+</div>
+<dialog id="move-deal" aria-label="Move deal">
+  <form class="deal-form">
+    <header><h2>Move deal</h2><button type="button" data-close class="icon-btn" aria-label="Close">×</button></header>
+    <div class="form-body">
+      <label>Destination stage
+        <select name="stage_id">
+          {% for stage in pipeline.stages %}<option value="{{ stage.id }}">{{ stage.name }}</option>{% endfor %}
+        </select>
+      </label>
+    </div>
+    <footer><button class="btn primary">Move deal</button></footer>
+  </form>
+</dialog>
+{{ deal_editor() }}
+{{ pipeline_editor(pipeline) }}
+{% else %}
+<section class="deal-panel board-empty">
+  <h2>Set up your first pipeline</h2>
+  <p>Choose the stages your deals will move through.</p>
+  <button class="btn primary" data-open="new-pipeline">Create pipeline</button>
+</section>
+{% endif %}
+{{ pipeline_editor() }}
+<template id="stage-template">
+  {% from 'deals/_dialogs.html' import stage_item %}
+  {{ stage_item('', 'open') }}
+</template>
+{% endblock %}

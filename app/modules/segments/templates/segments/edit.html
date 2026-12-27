@@ -1,0 +1,55 @@
+{% extends 'segments/base.html' %}
+{% block directory %}
+<a class="back-link" href="{{ url_for('segments.index') }}">← Segments</a>
+<header class="page-heading"><h1>{{ 'Edit segment' if segment else 'New segment' }}</h1></header>
+<form class="segment-editor" method="post">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <section class="data-card">
+    <label>Segment name<input name="name" required maxlength="120" value="{{ name }}" placeholder="e.g. Qualified leads in Brazil"></label>
+    <label>Description <small>Optional</small><input name="description" value="{{ description }}" maxlength="500" placeholder="Who belongs to this audience?"></label>
+    <div class="segment-actions">
+      {% for key,label,icon in [('manual','Manual list','list'), ('dynamic','Dynamic segment','list-filter')] %}
+        {% if not segment or segment.dynamic == (key=='dynamic') %}
+          <label class="mode">
+            <input name="mode" type="radio" value="{{ key }}" {{ 'checked' if (rules and key=='dynamic') or (not rules and key=='manual') }}>
+            <i data-lucide="{{ icon }}"></i>{{ label }}
+          </label>
+        {% endif %}
+      {% endfor %}
+    </div>
+    <p id="manual-help">Save an empty list, then add contacts by email or select it during import.</p>
+  </section>
+  <section class="data-card" id="builder" hidden>
+    <div class="segment-actions">
+      <h2>Filters</h2>
+      <select name="match" aria-label="Match conditions">
+        <option value="all" {{ 'selected' if mode=='all' }}>Match all (AND)</option>
+        <option value="any" {{ 'selected' if mode=='any' }}>Match any (OR)</option>
+      </select>
+    </div>
+    <div id="rule-list"></div>
+    <button class="btn compact" id="add-rule" type="button">+ Add filter</button>
+    <p>Values come from contact records, mapped import fields and recorded activities. Dates use UTC. Membership filters use manual lists.</p>
+    <p>Behavior filters require recorded events. Missing historic events cannot be reconstructed.</p>
+  </section>
+  <div class="segment-actions">
+    <a class="btn" href="{{ url_for('segments.index') }}">Cancel</a>
+    <button class="btn primary" id="save-segment">Save segment</button>
+  </div>
+</form>
+<template id="segment-rule">
+  <div class="rule">
+    <select name="field" aria-label="Filter field">
+      {% for group,fields in groups.items() %}
+        <optgroup label="{{ group }}">
+          {% for key,label in fields.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+        </optgroup>
+      {% endfor %}
+    </select>
+    <select name="operator" aria-label="Operator"></select>
+    <span class="rule-value"></span>
+    <button type="button" class="icon-btn" aria-label="Remove filter">×</button>
+  </div>
+</template>
+<script id="segment-data" type="application/json">{{ dict(rules=rules, kinds=kinds, operators=operators, sources=names)|tojson }}</script>
+{% endblock %}

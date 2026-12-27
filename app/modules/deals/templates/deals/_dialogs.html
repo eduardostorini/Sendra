@@ -1,0 +1,84 @@
+{% macro csrf() %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endmacro %}
+{% macro stage_item(name,kind,key='') %}
+<div class="stage-item">
+  <input name="stage_id" type="hidden" value="{{ key }}">
+  <input type="text" name="stage_name" aria-label="Stage name" value="{{ name }}" required maxlength="90" placeholder="Stage name">
+  <select name="outcome" aria-label="Stage outcome">
+    {% for value in ['open','won','lost'] %}
+      <option value="{{ value }}" {{ 'selected' if value==kind }}>{{ value|title }}</option>
+    {% endfor %}
+  </select>
+  <button type="button" class="icon-btn" data-up aria-label="Move stage up">↑</button>
+  <button type="button" class="icon-btn" data-down aria-label="Move stage down">↓</button>
+  <button type="button" class="icon-btn" data-remove aria-label="Remove stage">×</button>
+</div>
+{% endmacro %}
+{% macro pipeline_editor(item=None) %}
+<dialog id="{{ 'edit-pipeline' if item else 'new-pipeline' }}" aria-label="Pipeline settings">
+  <form method="post" action="{{ url_for('deals.save_pipeline',pipeline_id=item.id if item else none) }}" class="deal-form">
+    {{ csrf() }}
+    <input type="hidden" name="revision" value="{{ item.revision if item else '' }}">
+    <input type="hidden" name="current" value="{{ pipeline.id if pipeline else '' }}">
+    <header><h2>{{ 'Manage pipeline' if item else 'New pipeline' }}</h2><button type="button" class="icon-btn" data-close aria-label="Close">×</button></header>
+    <div class="form-body">
+      <div class="pair">
+        <label>Pipeline name<input required name="name" maxlength="100" value="{{ item.name if item else '' }}" placeholder="e.g. Enterprise sales"></label>
+        <label>Currency
+          <select name="currency">
+            {% for code in currencies %}<option {{ 'selected' if item and item.currency==code }}>{{ code }}</option>{% endfor %}
+          </select>
+        </label>
+      </div>
+      <h3>Pipeline stages</h3>
+      <p>Arrange stages in sales order. Mark final stages as won or lost. Only empty stages can be removed.</p>
+      <div class="stage-list">
+        {% if item %}
+          {% for stage in item.stages %}{{ stage_item(stage.name,stage.outcome,stage.id) }}{% endfor %}
+        {% else %}
+          {% for name,kind in [('Qualified','open'),('Discovery','open'),('Proposal','open'),('Closed won','won'),('Closed lost','lost')] %}
+            {{ stage_item(name,kind) }}
+          {% endfor %}
+        {% endif %}
+      </div>
+      <button class="btn compact" type="button" data-add-stage>+ Add stage</button>
+    </div>
+    <footer><button class="btn" type="button" data-close>Cancel</button><button class="btn primary">{{ 'Save pipeline' if item else 'Create pipeline' }}</button></footer>
+  </form>
+</dialog>
+{% endmacro %}
+
+{% macro deal_editor(item=None,selected=[]) %}
+<dialog id="deal-editor" aria-label="{{ 'Edit deal' if item else 'Create deal' }}">
+  <form class="deal-form" method="post" action="{{ url_for('deals.save',deal_id=item.id if item else none) }}">
+    {{ csrf() }}
+    <input type="hidden" name="pipeline_id" value="{{ pipeline.id }}">
+    {% if item %}<input type="hidden" name="revision" value="{{ item.revision }}">{% endif %}
+    <header><h2>{{ 'Edit deal' if item else 'Create deal' }}</h2><button type="button" class="icon-btn" data-close aria-label="Close">×</button></header>
+    <div class="form-body">
+      <label>Deal name<input name="name" required maxlength="180" placeholder="e.g. Annual contract" value="{{ item.name if item else '' }}"></label>
+      <div class="pair">
+        <label>Pipeline<input readonly value="{{ pipeline.name }}"></label>
+        <label>Stage
+          <select name="stage_id" required>
+            {% for stage in pipeline.stages %}<option value="{{ stage.id }}" {{ 'selected' if item and stage.id==item.stage_id }}>{{ stage.name }}</option>{% endfor %}
+          </select>
+        </label>
+        <label>Amount ({{ pipeline.currency }})<input type="number" name="amount" min="0" max="99999999999999.99" step="0.01" value="{{ item.amount if item else '' }}" placeholder="0.00"></label>
+        <label>Expected close date<input type="date" name="close_date" value="{{ item.close_date if item and item.close_date else '' }}"></label>
+      </div>
+      <label>Deal owner<input name="owner" maxlength="120" value="{{ item.owner if item else '' }}" placeholder="Owner name"></label>
+      <div class="deal-picker">
+        <label>Associated contacts<input type="search" placeholder="Search by name, email or company…" autocomplete="off" data-find="{{ url_for('deals.search_contacts') }}"></label>
+        <div class="matches" aria-live="polite" hidden></div>
+        <div class="chosen">
+          {% for c in selected %}
+            <span><input type="hidden" name="contact_ids" value="{{ c.id }}">{{ c.full_name }}<button type="button" aria-label="Unlink contact">×</button></span>
+          {% endfor %}
+        </div>
+      </div>
+      <label>Description<textarea name="description" maxlength="10000" rows="3" placeholder="Scope, goals and next steps">{{ item.description if item else '' }}</textarea></label>
+    </div>
+    <footer><button class="btn" data-close type="button">Cancel</button><button class="btn primary">{{ 'Save changes' if item else 'Create deal' }}</button></footer>
+  </form>
+</dialog>
+{% endmacro %}

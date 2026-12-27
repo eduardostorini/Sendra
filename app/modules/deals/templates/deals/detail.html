@@ -1,0 +1,97 @@
+{% extends 'deals/base.html' %}
+{% from 'deals/_dialogs.html' import csrf, deal_editor with context %}
+{% block workspace %}
+<a class="deal-back" href="{{ url_for('deals.board',pipeline=pipeline.id) }}">← {{ pipeline.name }}</a>
+<header class="deal-heading">
+  <div>
+    <h1>{{ deal.name }}</h1>
+    <p>Created {{ deal.created_at.strftime('%b %d, %Y') }} · Updated {{ deal.updated_at.strftime('%b %d, %Y') }}</p>
+  </div>
+  <button class="btn primary" data-open="deal-editor">Edit deal</button>
+</header>
+<div class="deal-layout">
+  <div class="deal-overview">
+    <section class="deal-panel">
+      <h2>Deal information</h2>
+      <p class="amount-label">Deal amount</p><strong class="big-amount">{{ deal.amount|deal_amount(pipeline.currency) }}</strong>
+      <form action="{{ url_for('deals.move',deal_id=deal.id) }}" class="move-control" method="post">
+        {{ csrf() }}
+        <input type="hidden" name="revision" value="{{ deal.revision }}">
+        <label for="deal-stage">Stage</label>
+        <select name="stage_id" id="deal-stage">
+          {% for stage in pipeline.stages %}
+            <option value="{{ stage.id }}" {{ 'selected' if deal.stage_id == stage.id }}>{{ stage.name }}</option>
+          {% endfor %}
+        </select>
+        <button class="btn compact">Move</button>
+      </form>
+      <dl class="deal-properties">
+        <dt>Pipeline</dt><dd>{{ pipeline.name }}</dd>
+        <dt>Outcome</dt><dd><span class="outcome {{ deal.stage.outcome }}">{{ deal.stage.outcome|title }}</span></dd>
+        <dt>Owner</dt><dd>{{ deal.owner or 'Unassigned' }}</dd>
+        <dt>Close date</dt><dd>{{ deal.close_date.strftime('%b %d, %Y') if deal.close_date else 'Not set' }}</dd>
+      </dl>
+      {% if deal.description %}<h3>Description</h3><p class="deal-text">{{ deal.description }}</p>{% endif %}
+    </section>
+    <section class="deal-panel" id="people">
+      <div class="deal-line">
+        <h2>Contacts ({{ people|length }})</h2>
+        <button class="btn compact" data-open="deal-editor" data-picker>Manage</button>
+      </div>
+      {% for contact in people %}
+        <details class="deal-person" {{ 'open' if loop.first }}>
+          <summary>
+            <span class="deal-avatar">{{ contact.initials }}</span>
+            <span><b>{{ contact.full_name }}</b><small>{{ contact.job_title or contact.email }}</small></span>
+          </summary>
+          <a class="deal-back" href="{{ url_for('contacts.detail',contact_id=contact.id) }}">View full profile →</a>
+          <dl class="deal-properties">
+            {% for field in contact_fields %}
+              {% set key=field.name %}
+              {% set value=contact|attr(key) %}
+              {% if key not in ['id','workspace_id','deleted_at','notes'] and value is not none and value != '' %}
+                <dt>{{ key|replace('_',' ')|title }}</dt>
+                <dd>{% if key=='email' %}<a href="mailto:{{ value|urlencode }}">{{ value }}</a>
+                    {% elif value is boolean %}{{ 'Yes' if value else 'No' }}
+                    {% elif value.strftime is defined %}{{ value.strftime('%b %d, %Y') }}
+                    {% else %}{{ value }}{% endif %}</dd>
+              {% endif %}
+            {% endfor %}
+            {% if contact.tags %}<dt>Tags</dt><dd>{{ contact.tags|map(attribute='name')|join(', ') }}</dd>{% endif %}
+            {% if segments.get(contact.id) %}<dt>Segments</dt><dd>{{ segments[contact.id]|join(', ') }}</dd>{% endif %}
+            {% for key,value in extra.get(contact.id,{}).items() %}
+              <dt>{{ key|replace('_',' ')|title }}</dt><dd>{{ value }}</dd>
+            {% endfor %}
+          </dl>
+        </details>
+      {% else %}
+        <p>Link contacts to see their details and notes here.</p>
+        <button class="btn compact" data-open="deal-editor" data-picker>+ Associate contacts</button>
+      {% endfor %}
+    </section>
+  </div>
+  <section class="deal-panel" id="history">
+    <h2>Notes &amp; activity</h2>
+    <form method="post" class="deal-compose" action="{{ url_for('deals.note',deal_id=deal.id) }}">
+      {{ csrf() }}
+      <textarea name="body" aria-label="New deal note" required rows="3" maxlength="10000" placeholder="Add a note about this deal…"></textarea>
+      <button class="btn primary compact">Add note</button>
+    </form>
+    {% set labels = {'created':'Created', 'moved':'Stage change', 'edited':'Edited', 'linked':'Contact added',
+                    'unlinked':'Contact removed', 'contact':'Contact note','internal':'Internal note','note':'Deal note'} %}
+    {% for stamp,kind,body,person in history %}
+      <article class="deal-event">
+        <span class="event-dot {{ kind }}"></span>
+        <div>
+          <div class="event-title"><b>{{ labels.get(kind, kind|title) }}</b>
+            {% if person %}<a href="{{ url_for('contacts.detail',contact_id=person.id) }}">{{ person.full_name }}</a>{% endif %}
+            <time>{{ stamp.strftime('%b %d, %Y · %H:%M UTC') }}</time>
+          </div>
+          <p class="deal-text">{{ body }}</p>
+        </div>
+      </article>
+    {% endfor %}
+  </section>
+</div>
+{{ deal_editor(deal, people) }}
+{% endblock %}

@@ -1,0 +1,76 @@
+{% set endpoint = 'validation_monitor.dashboard' %}
+<form method="post" class="start-checks" action="{{ url_for('validation_monitor.start') }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="status" value="{{ status }}">
+  <input type="hidden" name="q" value="{{ term }}">
+  <div>
+    <button class="btn primary" name="count" value="{{ eligible }}" {{ 'disabled' if not eligible }}>
+      Validate Email · {{ '{:,}'.format(eligible) }}
+    </button>
+    <span>All matching contacts across pages · Queued and running checks are skipped</span>
+  </div>
+</form>
+<div class="check-stats">
+  {% for key in [''] + states %}
+    <a href="{{ url_for(endpoint,status=key,q=term) }}" class="check-stat {{ key|lower|replace(' ','-') }}" {{ 'aria-current=page' if status==key }}>
+      <span>{{ key or 'All contacts' }}</span>
+      <strong>{{ '{:,}'.format(counts.get(key,0) if key else total) }}</strong>
+    </a>
+  {% endfor %}
+</div>
+<section class="check-panel">
+  <header>
+    <div>
+      <h2>{{ status or 'All email addresses' }} · {{ '{:,}'.format(matches) }}</h2>
+      <p>Updated {{ now.strftime('%H:%M:%S UTC') }} · Refreshes every 3 seconds</p>
+    </div>
+    <form method="get" id="check-filters">
+      <div class="status-picker">
+        <input name="status" type="text" role="combobox" aria-label="Filter by status" autocomplete="off"
+               placeholder="All statuses" value="{{ status }}" aria-autocomplete="list" aria-expanded="false"
+               aria-controls="status-options">
+        <div id="status-options" role="listbox" aria-label="Email statuses" hidden>
+          {% for key in [''] + states %}
+            <div role="option" id="status-choice-{{ loop.index }}" data-value="{{ key }}">{{ key or 'All statuses' }}</div>
+          {% endfor %}
+        </div>
+      </div>
+      <input type="search" name="q" aria-label="Search email" placeholder="Search email" value="{{ term }}" maxlength="320">
+      <button class="btn compact">Search</button>
+      {% if term or status %}<a href="{{ url_for(endpoint) }}">Clear</a>{% endif %}
+    </form>
+  </header>
+  <div class="check-table">
+    <table>
+      <thead><tr><th>Contact / Email</th><th>Status</th><th>Validation details</th><th>Last check (UTC)</th></tr></thead>
+      <tbody>
+      {% for row in rows %}
+        <tr>
+          <td><a href="{{ url_for('contacts.detail',contact_id=row.id) }}">
+            {% if row.first_name or row.last_name %}<b>{{ row.first_name }} {{ row.last_name or '' }}</b>{% endif %}
+            {{ row.email }}</a></td>
+          <td><span class="check-badge {{ row.status|lower|replace(' ','-') }}">{{ row.status }}</span></td>
+          <td>
+            {% if row.status == 'Queued' %}Waiting for a worker…
+            {% elif row.state == 'Queued' %}Queue timed out. Please retry.
+            {% elif row.status == 'Checking' %}Waiting for the DNS and MX result…
+            {% elif row.state == 'Checking' %}Check timed out after two minutes.
+            {% elif row.state == 'Superseded' %}Contact updated since the last check.
+            {% elif row.reason %}{{ row.reason }}
+            {% elif row.status == 'Unverified' %}Awaiting a validation request
+            {% else %}Status from contact record{% endif %}
+          </td>
+          <td>{{ row.created_at.strftime('%b %d, %Y · %H:%M:%S') if row.created_at else '—' }}</td>
+        </tr>
+      {% else %}
+        <tr><td colspan="4">No matching emails.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <footer>
+    {% if page>1 %}<a href="{{ url_for(endpoint,page=page-1,status=status,q=term) }}">← Previous</a>{% endif %}
+    <span>Page {{ page }} of {{ '{:,}'.format(pages) }}</span>
+    {% if page<pages %}<a href="{{ url_for(endpoint,page=page+1,status=status,q=term) }}">Next →</a>{% endif %}
+  </footer>
+</section>

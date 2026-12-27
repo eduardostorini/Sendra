@@ -1,0 +1,9 @@
+{% extends 'layouts/base.html' %}
+{% set title = 'Segments' %}
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static',filename='css/segments.css') }}">
+<div class="segments" {% if busy %}data-refresh{% endif %}>
+  {% block directory %}{% endblock %}
+</div>
+{% endblock %}
+{% block scripts %}<script defer src="{{ url_for('static',filename='js/segments.js') }}"></script>{% endblock %}

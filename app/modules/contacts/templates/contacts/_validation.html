@@ -1,0 +1,29 @@
+<link rel="stylesheet" href="{{ url_for('static', filename='css/validation.css') }}">
+<section class="validation-box" aria-labelledby="validation-title" aria-live="polite"
+         {% if checking %}data-check-url="{{ url_for('contacts.email_validation_status', contact_id=contact.id) }}"{% endif %}>
+  <h2 id="validation-title"><i data-lucide="mail-check"></i>Email Validation</h2>
+  {% set state = check.metadata_json.state if checking else contact.email_status %}
+  <div class="validation-state">
+    <span>DNS &amp; MX</span>
+    <strong class="status status-{{ state|lower|replace(' ','-') }}">{{ state }}</strong>
+  </div>
+  {% if checking %}
+    <progress aria-label="Checking DNS and MX records"></progress>
+    <p>{{ 'Waiting for a worker…' if state=='Queued' else 'Checking mail routing in the background…' }}</p>
+  {% elif check %}
+    <p>{{ check.metadata_json.reason or 'The check timed out. Please try again.' }}</p>
+    <small>{{ check.created_at.strftime('%b %d, %Y · %H:%M UTC') }}</small>
+  {% endif %}
+  <p>DNS checks mail routing only. Mailbox existence is unconfirmed.</p>
+  {% if not contact.deleted_at %}
+    <form method="post" action="{{ url_for('contacts.start_email_validation', contact_id=contact.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button type="submit" class="btn compact" {{ 'disabled' if checking }}>
+        <i data-lucide="refresh-cw"></i>{{ 'Checking…' if checking else 'Recheck Email' if check else 'Validate Email' }}
+      </button>
+    </form>
+  {% endif %}
+</section>
+{% if checking %}
+<script defer src="{{ url_for('static', filename='js/validation.js') }}"></script>
+{% endif %}

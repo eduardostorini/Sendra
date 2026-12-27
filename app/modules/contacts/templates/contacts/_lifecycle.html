@@ -1,0 +1,17 @@
+<link rel="stylesheet" href="{{ url_for('static', filename='css/lifecycle.css') }}">
+<form id="contact-lifecycle" action="{{ url_for('contacts.update_lifecycle', contact_id=contact.id) }}" method="post">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <label for="lifecycle-status">Lifecycle status</label>
+  <select id="lifecycle-status" class="status status-{{ contact.lifecycle_status|lower|replace(' ','-') }}"
+          name="lifecycle_status" {{ 'disabled' if contact.deleted_at }}>
+    {% if contact.lifecycle_status not in lifecycle_statuses %}
+      <option selected disabled>{{ contact.lifecycle_status }}</option>
+    {% endif %}
+    {% for stage in lifecycle_statuses %}
+      <option {{ 'selected' if stage == contact.lifecycle_status }}>{{ stage }}</option>
+    {% endfor %}
+  </select>
+  <span role="status" aria-live="polite"></span>
+  <noscript><button class="btn compact" type="submit">Save status</button></noscript>
+</form>
+<script defer src="{{ url_for('static', filename='js/lifecycle.js') }}"></script>

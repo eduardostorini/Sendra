@@ -1,0 +1,89 @@
+{% extends 'layouts/base.html' %}
+{% set title='Import Contacts' %}
+{% macro audience() %}
+  <fieldset class="import-audience">
+    <legend>Segment &amp; contact type</legend>
+    <div class="audience-grid">
+      <div>
+        <label>Manual segment
+          <select name="segment_id">
+            <option value="">No segment</option>
+            {% for item in segments %}
+              <option value="{{ item.id }}" {{ 'selected' if selected_segment_id == item.id }}>{{ item.name }}</option>
+            {% endfor %}
+            <option value="new">+ Create a manual segment</option>
+          </select>
+        </label>
+        <label hidden>New segment name
+          <input name="new_segment" type="text" maxlength="120" disabled placeholder="e.g. December leads">
+        </label>
+        <small>New and existing contacts join this list by email. Dynamic segments update from their filters.</small>
+      </div>
+      <div>
+        <label>Contact type
+          <select name="contact_type">
+            {% for key,label in types.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+          </select>
+        </label>
+        <small data-type-help>Existing contacts keep their status. New contacts start with unknown subscription status.</small>
+      </div>
+    </div>
+  </fieldset>
+{% endmacro %}
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/import.css') }}">
+<div class="page-heading">
+  <div>
+    <a class="back-link" href="{{ url_for('contacts.list_contacts') }}"><i data-lucide="arrow-left"></i>Contacts</a>
+    <h1>Import contacts</h1>
+    <p>Upload your file, then choose which columns to save.</p>
+  </div>
+  <a class="btn" href="{{ url_for('contacts.list_contacts', tab='imports') }}">Import History</a>
+</div>
+<div class="import-steps">
+  {% for label in ['Upload','Map columns','Processing','Summary'] %}
+    {% if not loop.first %}<i></i>{% endif %}
+    <div><span>{{ loop.index }}</span><b>{{ label }}</b></div>
+  {% endfor %}
+</div>
+<section class="import-card" id="importer" data-status="{{ url_for('contacts.import_status', job_id=latest.id) if latest else '' }}"
+         data-preview="{{ url_for('contacts.import_preview', job_id=draft.id) if draft else '' }}">
+  <form id="upload" method="post" enctype="multipart/form-data">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label class="dropzone">
+      <input type="file" name="file" accept=".csv,.tsv,.txt,.json" required>
+      <span class="upload-icon"><i data-lucide="cloud-upload"></i></span>
+      <h2>Drop your contact file here</h2>
+      <p>CSV, TSV, TXT or JSON · up to 100 MB</p>
+      <span class="btn">Choose file</span>
+    </label>
+    <label class="header-option"><input type="checkbox" checked id="header"> First row contains column names</label>
+    {{ audience() }}
+    <footer><button class="btn primary" disabled>Upload and review columns</button></footer>
+  </form>
+  <form hidden id="mapping">
+    <div class="import-body">
+      <h2 id="filename"></h2>
+      {{ audience() }}
+      <p>Map Email once. Other fields are optional. Long text in optional text fields is saved in Notes.</p>
+      <div class="mapping-scroll">
+        <table>
+          <thead><tr><th>Source column</th><th>Sample values</th><th>Contact field</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+    <footer><button class="btn" type="button" id="cancel">Cancel</button><button class="btn primary">Start import</button></footer>
+  </form>
+  <div hidden id="progress" class="import-body" role="status">
+    <div class="progress-label"><b></b><strong></strong></div>
+    <div id="audience-summary" hidden></div>
+    <progress max="100" aria-label="Import progress"></progress>
+    <p></p>
+    <a class="btn" href="{{ url_for('contacts.list_contacts') }}">View contacts</a>
+    <a class="btn" href="{{ url_for('contacts.import_contacts') }}" hidden>New upload</a>
+  </div>
+  <p hidden id="import-error" role="alert"></p>
+</section>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/import.js') }}"></script>{% endblock %}

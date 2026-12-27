@@ -1,0 +1,152 @@
+{% extends "layouts/base.html" %}
+{% set title='Points' %}
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/points.css') }}">
+<div class="points-area">
+  <header class="pt-bar">
+    <div>
+      <h1>Points</h1>
+      <p>Score contact activity and automate follow-up when a score reaches a threshold.</p>
+    </div>
+    <a class="btn primary" href="{{ url_for('points.editor') }}">+ New trigger</a>
+  </header>
+  <nav class="pt-tabs" aria-label="Points">
+    {% for key,label in [('actions','Scoring actions'),('triggers','Triggers'),('history','Point history'),('runs','Trigger log')] %}
+      <a href="{{ url_for('points.index',tab=key) }}" {{ 'aria-current=page' if key==tab }}>
+        {{ label }}
+        {% if key=='actions' %}<small>{{ rules.values()|selectattr('1')|list|length }}</small>
+        {% elif key=='triggers' %}<small>{{ triggers|length }}</small>
+        {% elif key=='history' %}<small>{{ '{:,}'.format(summary[0]) }}</small>{% endif %}
+      </a>
+    {% endfor %}
+  </nav>
+  {% if tab in ['actions','triggers'] %}
+    <div class="pt-grid">
+      {% if tab=='actions' %}
+        <form class="pt-panel" method="post" action="{{ url_for('points.update_rules') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <header class="pt-bar">
+            <div><h2>Activity scores</h2><p>New activity uses the saved values. Negative points reduce the score.</p></div>
+            <button class="btn primary compact">Save points</button>
+          </header>
+          <div class="pt-rule pt-head"><span>Action</span><span>Points</span><span>Active</span></div>
+          {% for key,info in actions.items() %}
+            {% if loop.changed(info[0]) %}<h3 class="pt-group">{{ info[0] }}</h3>{% endif %}
+            {% set value,enabled=rules[key] %}
+            <div class="pt-rule">
+              <label for="score-{{ key }}">{{ info[1] }}</label>
+              <input id="score-{{ key }}" type="number" name="{{ key }}" value="{{ value }}" min="-10000" max="10000" required>
+              <input role="switch" type="checkbox" name="active" value="{{ key }}" aria-label="Enable {{ info[1] }}" {{ 'checked' if enabled }}>
+            </div>
+          {% endfor %}
+          <footer class="pt-bar">
+            <button class="btn compact" type="submit" name="reset" value="1" formnovalidate>Restore defaults</button>
+            <span>{{ '{:,}'.format(summary[1]) }} contacts with scoring activity</span>
+          </footer>
+        </form>
+      {% else %}
+        <section class="pt-panel">
+          <header>
+            <h2>Score thresholds</h2>
+            <p>Each trigger runs once per contact when their score rises from below the threshold to that value or higher.</p>
+          </header>
+          {% for t in triggers %}
+            <article class="pt-trigger">
+              <div class="pt-bar">
+                <div><span class="pt-chip">{{ t.threshold }} pts</span> <b>{{ t.name }}</b></div>
+                <span class="{{ 'pt-on' if t.enabled }}">{{ 'Active' if t.enabled else 'Paused' }}</span>
+              </div>
+              {% set options = choices.get('email.send' if t.action=='email.send_to_user' else t.action) %}
+              <p>{{ types[t.action][1] }} ·
+              {% if t.action in ['lead.changelists','lead.changetags','campaign.changecampaign'] %}{{ t.operation|title }} · {% endif %}
+              {{ dict(options).get(t.target,'Destination unavailable') if options is not none else t.target }}
+              {{ t.recipient }}</p>
+              <div class="pt-line">
+                <a class="btn compact" href="{{ url_for('points.editor',key=t.id) }}">Edit</a>
+                {% for operation in ['toggle','delete'] %}
+                  <form method="post" action="{{ url_for('points.control',key=t.id,operation=operation) }}"
+                        {% if operation=='delete' %}onsubmit="return confirm('Delete this trigger?')"{% endif %}>
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="revision" value="{{ t.revision }}">
+                    <button class="btn compact">{{ 'Delete' if operation=='delete' else 'Pause' if t.enabled else 'Enable' }}</button>
+                  </form>
+                {% endfor %}
+              </div>
+            </article>
+          {% else %}
+            <div class="pt-empty"><h2>Create your first trigger</h2><p>Choose an action and set a minimum score, for example 50 points to qualify a lead.</p>
+              <a class="btn primary" href="{{ url_for('points.editor') }}">Choose an action</a>
+            </div>
+          {% endfor %}
+        </section>
+      {% endif %}
+      <aside>
+        <section class="pt-panel pt-types">
+          <h2>Trigger actions</h2>
+          {% for key,info in types.items() %}
+            {% if loop.changed(info[0]) %}<h3>{{ info[0] }}</h3>{% endif %}
+            <a href="{{ url_for('points.editor',type=key) }}">{{ info[1] }}<span>+</span></a>
+          {% endfor %}
+        </section>
+        <details class="pt-panel pt-feed">
+          <summary>Connect activity sources</summary>
+          <p>Record activity on a contact profile or post events to <code>{{ url_for('points.receive_event') }}</code> with a bearer token set in POINTS_EVENT_TOKEN.</p>
+          <p>JSON example</p>
+          <code>{"contact_id":"…","event_id":"download-123","type":"{{ actions|first }}"}</code>
+          <p>Use a unique event ID for each activity. Repeated IDs for the same contact and activity type are ignored.</p>
+          {% for key in actions %}<code>{{ key }}</code> {% endfor %}
+        </details>
+      </aside>
+    </div>
+  {% else %}
+  <section class="pt-panel">
+    <header class="pt-bar">
+      <h2>{{ 'Point history' if tab=='history' else 'Trigger log' }}</h2>
+      <form class="pt-line" method="get">
+        <input type="hidden" name="tab" value="{{ tab }}">
+        <input name="q" type="search" value="{{ term }}" placeholder="Contact email" aria-label="Search contact email">
+        <button class="btn compact">Search</button>
+        {% if key or term %}<a href="{{ url_for('points.index',tab=tab) }}">Clear</a>{% endif %}
+      </form>
+    </header>
+    <div class="pt-scroll">
+      <table>
+        <thead><tr><th>Time (UTC)</th><th>Contact</th>
+          {% if tab=='history' %}<th>Activity</th><th>Change</th><th>Total</th>
+          {% else %}<th>Trigger</th><th>Status</th><th>Details</th>{% endif %}</tr></thead>
+        <tbody>
+          {% for record in history[:50] %}
+            {% set row = record[0] %}
+            <tr>
+              <td>{{ row.created_at.strftime('%b %d, %Y · %H:%M') }}</td>
+              <td><a href="{{ url_for('contacts.detail',contact_id=row.contact_id) }}">{{ record[1] }}</a></td>
+              {% if tab=='history' %}
+                <td>{{ record[2] }}</td>
+                <td class="{{ 'pt-on' if row.delta>0 else 'pt-negative' if row.delta<0 }}">{{ '+' if row.delta>0 }}{{ number(row.delta) }}</td>
+                <td><b>{{ number(row.total) }}</b></td>
+              {% else %}
+                <td>{{ row.name }}</td>
+                <td>{{ row.status }}</td>
+                <td>{{ row.detail }}
+                  {% if row.status in ['Failed','Needs setup'] and row.trigger_id and row.action in ['plugin.leadpush','email.send','email.send_to_user'] and configured(row.action) %}
+                    <form action="{{ url_for('points.retry',key=row.id) }}" method="post">
+                      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                      <button class="btn compact">Retry</button>
+                    </form>
+                  {% endif %}
+                </td>
+              {% endif %}
+            </tr>
+          {% else %}<tr><td colspan="5">No matching activity yet.</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <footer class="pt-line">
+      {% if page_num>1 %}<a href="{{ url_for('points.index',tab=tab,contact=key,q=term,page=page_num-1) }}">← Previous</a>{% endif %}
+      Page {{ page_num }}
+      {% if history|length>50 %}<a href="{{ url_for('points.index',tab=tab,contact=key,q=term,page=page_num+1) }}">Next →</a>{% endif %}
+    </footer>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

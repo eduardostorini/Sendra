@@ -1,0 +1,16 @@
+{% extends 'layouts/base.html' %}
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static',filename='css/monitor.css') }}">
+<div class="email-monitor">
+  <header>
+    <div>
+      <small>Settings / Email</small>
+      <h1>Email Validation</h1>
+      <p>Validate email domains using DNS and MX records. Results show mail routing, not mailbox availability.</p>
+    </div>
+    <span id="monitor-connection" role="status">Live</span>
+  </header>
+  <div id="monitor-results">{% include 'contacts/_monitor_results.html' %}</div>
+</div>
+{% endblock %}
+{% block scripts %}<script defer src="{{ url_for('static',filename='js/monitor.js') }}"></script>{% endblock %}

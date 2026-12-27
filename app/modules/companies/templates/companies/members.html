@@ -1,0 +1,41 @@
+{% extends 'layouts/base.html' %}
+{% set title = 'Companies' %}
+{% block content %}
+<a class="back-link" href="{{ back }}"><i data-lucide="arrow-left"></i>Companies</a>
+<div class="page-heading">
+  <div>
+    <div class="title-row"><h1>{{ company.company_name or company.business_domain }}</h1><span class="count-badge">{{ results.total }}</span></div>
+    <p>{{ company.business_domain }}</p>
+  </div>
+</div>
+<section class="data-card">
+  <div class="tabs"><a class="active" href="{{ link() }}">Contacts</a></div>
+  <div class="table-scroll">
+    <table>
+      <thead><tr><th>Contact</th><th>Email</th><th>Job title</th><th>Location</th><th>Lifecycle status</th></tr></thead>
+      <tbody>
+        {% for contact in results.items %}
+          <tr>
+            <td><a class="contact-cell" href="{{ url_for('contacts.detail',contact_id=contact.id) }}">
+              <span class="avatar contact-avatar">{{ contact.initials }}</span>
+              <b>{{ contact.full_name or contact.email }}</b></a>
+            </td>
+            <td>{{ contact.email }}</td>
+            <td>{{ contact.job_title or '—' }}</td>
+            <td>{{ [contact.city,contact.country]|select|join(', ') or '—' }}</td>
+            <td><span class="status status-{{ contact.lifecycle_status|lower|replace(' ','-') }}">{{ contact.lifecycle_status }}</span></td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="pagination">
+    <span>{{ results.total }} contact{{ 's' if results.total != 1 }}</span>
+    <div>
+      {% if results.has_prev %}<a class="icon-btn" href="{{ link(page=results.prev_num) }}" aria-label="Previous page"><i data-lucide="chevron-left"></i></a>{% endif %}
+      Page {{ results.page }} of {{ results.pages }}
+      {% if results.has_next %}<a class="icon-btn" href="{{ link(page=results.next_num) }}" aria-label="Next page"><i data-lucide="chevron-right"></i></a>{% endif %}
+    </div>
+  </div>
+</section>
+{% endblock %}

@@ -1,0 +1,179 @@
+{% extends 'layouts/base.html' %}
+{% macro field(key, label, placeholder='', length=255, type='text') %}
+<div class="mail-field">
+  <div class="mail-field-heading"><label for="email-{{ key }}">{{ label }}</label>
+    {% if key in ('subject','preheader') %}
+      <button type="button" class="insert-token" data-personalize="{{ key }}" aria-haspopup="dialog"
+              aria-label="Personalize {{ label }}">&#123; &#125; Personalize</button>
+    {% endif %}
+  </div>
+  <input id="email-{{ key }}" type="{{ type }}" name="{{ key }}" maxlength="{{ length }}" placeholder="{{ placeholder }}" value="{{ data[key] }}" {{ 'required' if key=='internal_name' }}>
+</div>
+{% endmacro %}
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static',filename='css/emails.css') }}">
+<div id="builder" class="mail-room" data-save="{{ url_for('emails.save',key=draft.id if draft else none) }}"
+     data-preview="{{ url_for('emails.preview') }}" data-lookup="{{ url_for('deals.search_contacts') }}">
+  <header class="mail-bar">
+    <div class="mail-actions">
+      <a class="btn square" href="{{ url_for('emails.library') }}" aria-label="Back to emails">←</a>
+      <h1>Email builder</h1>
+      <span id="save-state" role="status">{{ 'Saved' if draft else 'New draft' }}</span>
+    </div>
+    <div class="mail-actions">
+      <button class="btn" id="preview"><i data-lucide="eye"></i>Preview</button>
+      <button class="btn primary" id="save"><i data-lucide="save"></i>Save draft</button>
+    </div>
+  </header>
+  <p id="builder-error" role="alert" hidden></p>
+  <div class="mail-basics mail-panel">
+    {{ field('internal_name','Internal Name','Name for your team',180) }}
+    {{ field('subject','Subject','Add a subject line') }}
+    {{ field('preheader','Preheader Text','Inbox preview text') }}
+  </div>
+  <div class="mail-workbench">
+    <section class="mail-stage">
+      <header class="mail-strip">
+        <div class="mail-actions">
+          <button id="undo" title="Undo design change" aria-label="Undo design change" disabled>↶</button>
+          <button id="redo" title="Redo design change" aria-label="Redo design change" disabled>↷</button>
+        </div>
+        <div class="mail-switch">
+          <button data-width="desktop" aria-pressed="true">Desktop</button>
+          <button data-width="mobile" aria-pressed="false">Mobile</button>
+        </div>
+        <button id="unselect">Blocks ☷</button>
+      </header>
+      <div class="mail-canvas">
+        <iframe id="canvas" sandbox="allow-same-origin" referrerpolicy="no-referrer" title="Editable email"></iframe>
+        <button id="add-empty" hidden>+ Add a content block</button>
+      </div>
+    </section>
+    <aside class="mail-inspector mail-panel">
+      <nav class="mail-tabs" aria-label="Editor">
+        <button data-tab="blocks" aria-pressed="true">Content</button>
+        <button data-tab="theme" aria-pressed="false">Design</button>
+        <button data-tab="settings" aria-pressed="false">Settings</button>
+      </nav>
+      <section id="blocks" class="mail-pane">
+        <h2>Content blocks</h2>
+        <p>Drag to the canvas or click to add.</p>
+        <div class="block-palette">
+          {% for kind,path,label in [
+              ('heading','M4 5v14M16 5v14M4 12h12M19 14l2-1v7','Heading'),
+              ('text','M5 7V4h14v3M12 4v16M9 20h6','Text'),
+              ('image','M3 3h18v18H3z M3 17l5-5 3 3 5-6 5 6 M8 7h1v1H8z','Image'),
+              ('button','M14 17H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v5 M13 11l3 10 2-4 4-2z','Button'),
+              ('hero','M3 3h18v18H3z M3 9h18 M8 13h8 M10 16h4','Hero'),
+              ('columns','M3 4h18v16H3z M12 4v16','Columns'),
+              ('brand','M12 2l9 5v10l-9 5-9-5V7z M3 7l9 5 9-5M12 12v10','Brand'),
+              ('quote','M4 6h6v7l-4 5H4l3-5H4z M14 6h6v7l-4 5h-2l3-5h-3z','Quote'),
+              ('divider','M3 12h18','Divider'),
+              ('spacer','M5 3h14M5 21h14M12 6v12M9 9l3-3 3 3M9 15l3 3 3-3','Spacer'),
+              ('footer','M3 4h18v16H3zM3 14h18 M10 17h4','Footer')] %}
+            <button data-kind="{{ kind }}" draggable="true">
+              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                   stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="{{ path }}"/></svg>
+              {{ label }}
+            </button>
+          {% endfor %}
+        </div>
+        <h3>Layout</h3>
+        <div id="block-order"></div>
+      </section>
+      <section id="properties" class="mail-pane" hidden>
+        <button id="back-blocks">← All blocks</button>
+        <div class="mail-bar">
+          <h2 id="block-title"></h2>
+          <div class="mail-actions">
+            <button title="Move up" data-action="up">↑</button><button title="Move down" data-action="down">↓</button>
+            <button title="Duplicate block" data-action="copy">⧉</button><button title="Delete block" data-action="remove">×</button>
+          </div>
+        </div>
+        <div id="property-fields" class="mail-fields"></div>
+      </section>
+      <section id="theme" class="mail-pane" hidden>
+        <h2>Email design</h2>
+        <div id="theme-fields" class="mail-fields"></div>
+      </section>
+      <section id="settings" class="mail-pane" hidden>
+        <h2>Sender details</h2>
+        <div class="mail-fields">
+          {{ field('from_name','From name','Sender name',180) }}
+          {{ field('from_address','From address','name@company.com',320,'email') }}
+          {{ field('reply_to','Reply to address','replies@company.com',320,'email') }}
+          {{ field('bcc','BCC address','Separate addresses with commas',2000) }}
+        </div>
+        <h3>Attachments <span id="file-count">0</span></h3>
+        <div id="file-list"></div>
+        <label class="mail-upload">+ Attach files<input type="file" multiple hidden id="files"></label>
+        <p>Up to 10 files · 20 MB total</p>
+        <label class="mail-toggle">Use contact owner as mailer
+          <input type="checkbox" name="use_owner" role="switch" {{ 'checked' if data.use_owner }}>
+        </label>
+        <p>Uses the contact owner’s email when available, with From as fallback.</p>
+        <label class="mail-toggle">Send to unsubscribed contacts
+          <input type="checkbox" name="include_unsubscribed" role="switch" {{ 'checked' if data.include_unsubscribed }}>
+        </label>
+        <h3>Custom headers</h3>
+        <p>Use X- headers or list headers such as List-Unsubscribe.</p>
+        <div id="header-list"></div>
+        <button class="btn compact" id="add-header">+ Add header</button>
+      </section>
+    </aside>
+  </div>
+  <dialog id="variable-dialog" aria-labelledby="variable-title">
+    <form id="insert-variable">
+      <header class="mail-bar">
+        <h2 id="variable-title">Personalize</h2>
+        <button type="button" id="variable-close" class="btn square" aria-label="Close personalization">×</button>
+      </header>
+      <label>Contact field
+        <select id="variable-key">
+          {% for token in tokens %}
+            <option value="{{ token|replace('_','') }}">{{ token|replace('_',' ')|title }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>Fallback (optional)
+        <input type="text" id="variable-fallback" placeholder="e.g. friend" maxlength="180" pattern="[^{}]*" title="Use text without braces">
+      </label>
+      <p>Shown when the contact field is empty.</p>
+      <code id="variable-example"></code>
+      <p id="variable-error" role="alert" hidden></p>
+      <div class="mail-actions">
+        <button type="button" class="btn" id="variable-cancel">Cancel</button>
+        <button type="submit" class="btn primary" id="variable-insert">Insert variable</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="mail-preview" aria-label="Email preview">
+    <header class="mail-bar">
+      <h2>Preview</h2>
+      <div class="mail-switch">
+        <button data-width="desktop" aria-pressed="true">Desktop</button>
+        <button data-width="mobile" aria-pressed="false">Mobile</button>
+      </div>
+      <button class="btn square" id="close-preview" aria-label="Close preview">×</button>
+    </header>
+    <div class="mail-actions preview-tools">
+      <div class="recipient-search">
+        <input type="search" placeholder="Preview as contact…" aria-label="Preview as contact" autocomplete="off" id="recipient">
+        <div id="recipient-options" hidden></div>
+      </div>
+      <button class="btn compact" data-export="html">Download HTML</button>
+      <button class="btn compact" data-export="eml">Download .eml</button>
+    </div>
+    <div class="inbox">
+      <p id="preview-to"></p>
+      <b id="preview-subject"></b>
+      <span id="preview-preheader"></span>
+      <p id="preview-from"></p>
+      <p id="preview-error" role="alert"></p>
+    </div>
+    <iframe title="Email preview" id="preview-body" sandbox="" referrerpolicy="no-referrer"></iframe>
+  </dialog>
+</div>
+<script id="mail-data" type="application/json">{{ {'message':data,'blocks':blocks,'fonts':fonts}|tojson }}</script>
+{% endblock %}
+{% block scripts %}<script defer src="{{ url_for('static',filename='js/emails.js') }}"></script>{% endblock %}

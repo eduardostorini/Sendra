@@ -1,0 +1,10 @@
+{% extends 'layouts/base.html' %}{% set title='Import History' %}{% block content %}<div class="page-heading"><div><h1>Import history</h1><p>Review every contact import and its outcome.</p></div><a class="btn primary" href="{{ url_for('contacts.import_contacts') }}"><i data-lucide="upload"></i>New import</a></div><div class="data-card"><div class="tabs"><a href="{{ url_for('contacts.list_contacts') }}">All Contacts</a><a class="active">Import History</a></div>{% if imports %}<div class="table-scroll"><table><thead><tr><th>File name</th><th>Size</th><th>Total records</th><th>Imported</th><th>Invalid</th><th>Contact type</th><th>Updated</th><th>Manual segment</th><th>Status</th><th>Created</th></tr></thead><tbody>{% for i in imports %}<tr><td><b>{{ i.file_name }}</b><small class="hash">{{ i.file_hash[:12] }}…</small></td><td>{{ (i.file_size/1024)|round(1) }} KB</td><td>{{ i.total_records }}</td><td>{{ i.imported }}</td><td>{{ i.invalid }}</td>
+<td>{{ types.get(i.settings.get('contact_type'),'—') }}</td><td>{{ i.updated }}</td>
+{% set target = i.settings.get('segment_id') %}
+<td>
+  {% if target in targets %}
+    <a class="btn compact" href="{{ url_for('segments.detail',segment_id=target) }}">
+      {{ targets[target] }} · {{ i.settings.get('linked',0) }} linked
+    </a>
+  {% elif target %}Segment unavailable{% else %}—{% endif %}
+</td><td><span class="status status-{{ i.status|lower }}">{{ i.status }}</span></td><td>{{ i.created_at.strftime('%b %d, %Y %H:%M') }}</td></tr>{% endfor %}</tbody></table></div>{% else %}<div class="empty-state"><div class="empty-illustration"><i data-lucide="file-up"></i></div><h2>No imports yet</h2><p>Your completed and in-progress imports will appear here.</p><a class="btn primary" href="{{ url_for('contacts.import_contacts') }}">Import contacts</a></div>{% endif %}</div>{% endblock %}

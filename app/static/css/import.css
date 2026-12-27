@@ -1,0 +1,56 @@
+#importer [hidden] { display: none; }
+#importer .dropzone { position:relative; padding:20px; overflow-wrap:anywhere; }
+#importer .dropzone input { display:block; position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; }
+#importer .dropzone:focus-within { outline:2px solid var(--orange); }
+.header-option { display:flex; align-items:center; gap:8px; margin:0 24px 22px; }
+.import-body { padding:24px; }
+.import-body h2 { font-size:18px; margin:0; overflow-wrap:anywhere; }
+.import-body p, #import-error { line-height:1.6; color:var(--muted); }
+.mapping-scroll { max-height:50vh; overflow:auto; border:1px solid var(--border); border-radius:10px; }
+.mapping-scroll td { max-width:320px; white-space:normal; overflow-wrap:anywhere; padding:10px 14px; }
+.mapping-scroll td:nth-child(2) { color:var(--muted); }
+.mapping-scroll select { padding:8px; background:var(--card); border:1px solid var(--border); border-radius:8px; }
+.progress-label { display:flex; justify-content:space-between; gap:12px; overflow-wrap:anywhere; }
+.progress-label strong { color:var(--orange); }
+#importer progress { display:block; width:100%; height:12px; margin:16px 0; accent-color:var(--orange); }
+#importer input { accent-color:var(--orange); }
+#importer .primary { background:var(--orange); color:white; }
+#importer button:disabled { opacity:.55; cursor:default; }
+#import-error { margin:12px 24px; color:#dc2626; }
+@media(max-width:650px) {
+  .import-steps > div:not(.active) b { display:none; }
+  .mapping-scroll :is(tbody,tr,td) { display:block; width:100%; max-width:none; height:auto; }
+  .mapping-scroll thead { display:none; }
+  .mapping-scroll select { width:100%; }
+}
+.import-audience {
+    min-width: 0;
+    margin: 18px 24px;
+    padding: 16px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+}
+.import-body .import-audience { margin: 20px 0; }
+.import-audience legend { padding: 0 6px; font-size: 13px; font-weight: 650; }
+.audience-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; }
+.audience-grid label { display: block; font-size: 12px; font-weight: 600; margin-bottom: 7px; }
+.audience-grid select, .audience-grid input {
+    width: 100%;
+    background: var(--card);
+    color: var(--text);
+    height: 38px;
+    margin-top: 7px;
+    border: 1px solid var(--border);
+    padding: 0 10px;
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: 400;
+}
+.audience-grid :is(select,input):focus { outline: 2px solid var(--orange); }
+.audience-grid small { display: block; font-size: 11px; line-height: 1.5; color: var(--muted); }
+#audience-summary { margin: 12px 0; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+@media(max-width:670px) {
+    .audience-grid { grid-template-columns: minmax(0,1fr); }
+    .import-audience { margin: 14px; }
+}

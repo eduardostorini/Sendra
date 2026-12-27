@@ -1,0 +1,27 @@
+#contact-lifecycle {
+    display: grid;
+    justify-items: center;
+    gap: 6px;
+    margin-top: 16px;
+}
+#contact-lifecycle label {
+    font-size: 10px;
+    color: var(--muted);
+    font-weight: 500;
+}
+#contact-lifecycle select {
+    width: 100%;
+    height: 35px;
+    padding: 0 12px;
+    border: 1px solid currentColor;
+    border-radius: 9px;
+    font-size: 12px;
+    cursor: pointer;
+}
+#contact-lifecycle select:focus-visible { outline: 2px solid var(--orange); outline-offset: 3px; }
+#contact-lifecycle select:disabled { opacity: .7; cursor: default; }
+#contact-lifecycle option { color: var(--text); background: var(--card); }
+#contact-lifecycle .status-customer { color: #15803d; background: #f0fdf4; }
+#contact-lifecycle [role=status] { font-size: 11px; color: var(--muted); }
+#contact-lifecycle [role=status]:empty { display: none; }
+#contact-lifecycle [role=status][data-error] { color: #dc2626; }

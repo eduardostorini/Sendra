@@ -1,0 +1,33 @@
+.profile-history {
+    display: grid;
+    gap: 16px;
+    min-width: 0;
+    align-self: start;
+}
+.contact-notes, .note-history li { scroll-margin-top: 84px; }
+.contact-notes .card-title { padding-bottom: 12px; }
+.note-history { list-style: none; margin: 0; padding: 0; }
+.note-history li { padding: 14px 0; border-bottom: 1px solid var(--border); }
+.note-history li:target { background: var(--soft); padding-inline: 10px; border-radius: 8px; }
+.note-meta, .note-pages { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+.note-meta strong, .note-pages { color: var(--orange); font-size: 11px; }
+.note-meta time, .note-empty { color: var(--muted); font-size: 11px; }
+.note-history p { margin: 7px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.55; }
+.note-pages { margin-top: 12px; }
+.contact-notes form { display: grid; gap: 9px; margin-top: 16px; }
+.contact-notes label { font-size: 12px; font-weight: 600; }
+.contact-notes textarea {
+    resize: vertical;
+    width: 100%;
+    min-height: 76px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    color: var(--text);
+    padding: 12px;
+    font: inherit;
+    font-size: 13px;
+    line-height: 1.5;
+}
+.contact-notes textarea:focus { outline: 2px solid var(--orange); outline-offset: 1px; }
+.contact-notes button { justify-self: end; }

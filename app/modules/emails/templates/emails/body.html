@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+body { margin:0; }
+table { border-spacing:0; }
+a { color:inherit; }
+@media only screen and (max-width:500px) {
+  .cell { padding-left:18px !important; padding-right:18px !important; }
+  .feature { font-size:32px !important; }
+  .half { display:block !important; width:100% !important; box-sizing:border-box; padding:8px 0 !important; }
+}
+{% if editing %}
+[data-block] { cursor:pointer; outline-offset:-2px; }
+[data-block]:hover { outline:2px dashed #ff955e; }
+[data-block].selected { outline:2px solid #ff5a00; }
+[data-block].drop-before { box-shadow:inset 0 4px #ff5a00; }
+[data-block].drop-after { box-shadow:inset 0 -4px #ff5a00; }
+{% endif %}
+</style>
+</head>
+<body style="margin:0;background:{{ theme.background }};padding:18px 0">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all">{{ preheader }}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="{{ theme.background }}">
+  <tr><td align="center">
+    <table role="presentation" width="{{ theme.width }}" bgcolor="{{ theme.paper }}" cellpadding="0" cellspacing="0"
+           style="width:100%;max-width:{{ theme.width }}px;background:{{ theme.paper }};table-layout:fixed">
+    {% for b in blocks %}
+      <tr>
+        <td class="cell" {% if editing %}data-block="{{ loop.index0 }}"{% endif %}
+            align="{{ b.align|default('left') }}"
+            style="overflow-wrap:anywhere;font-family:'{{ theme.font }}',Arial,sans-serif;color:{{ b.color|default(theme.ink) }};background-color:{{ b.background|default(theme.paper) }};text-align:{{ b.align|default('left') }};padding:{{ b.space|default(0) }}px {{ theme.padding }}px;font-size:{{ b.size|default(16) }}px;line-height:1.55">
+          {% if b.kind == 'hero' %}
+            {% if b.label %}<div style="font:700 11px Arial,sans-serif;letter-spacing:2px;margin-bottom:16px">{{ rich(b.label) }}</div>{% endif %}
+            <div class="feature" style="font-weight:bold;letter-spacing:-0.04em;line-height:1.06">{{ rich(b.text) }}</div>
+            {% if b.body %}<div style="font-size:17px;line-height:1.5;margin-top:16px">{{ rich(b.body) }}</div>{% endif %}
+          {% elif b.kind in ('brand','heading') %}
+            <div style="font-weight:bold;line-height:1.2;letter-spacing:-0.035em">{{ rich(b.text) }}</div>
+          {% elif b.kind == 'text' %}
+            {{ rich(b.text) }}
+          {% elif b.kind == 'button' %}
+            <a href="{{ b.url }}" style="display:inline-block;background:{{ theme.accent }};border-radius:{{ b.radius }}px;padding:13px 24px;color:#ffffff;font:bold 15px Arial,sans-serif;text-decoration:none">{{ rich(b.text) }}</a>
+          {% elif b.kind == 'image' %}
+            {% if b.url %}
+              {% if b.link %}<a href="{{ b.link }}">{% endif %}
+              <img src="{{ b.url }}" width="{{ ((theme.width - 2 * theme.padding)*b.width/100)|int }}" style="vertical-align:middle;border:0;max-width:100%;width:{{ b.width }}%;height:auto" alt="{{ b.alt }}">
+              {% if b.link %}</a>{% endif %}
+            {% elif editing %}<div style="padding:40px;background:#eef1f6;color:#68758a;font-size:14px">Choose an image</div>{% endif %}
+          {% elif b.kind == 'columns' %}
+            <table role="presentation" cellpadding="0" width="100%" style="font:inherit;color:inherit;table-layout:fixed">
+              <tr>{% for side in ['left','right'] %}
+                <td class="half" valign="top" width="50%" style="padding-{{ 'right' if loop.first else 'left' }}:12px;line-height:1.55">
+                  <b style="font-size:18px">{{ rich(b[side+'_title']) }}</b><br>{{ rich(b[side]) }}
+                </td>
+              {% endfor %}</tr>
+            </table>
+          {% elif b.kind == 'quote' %}
+            <div style="border-left:3px solid {{ theme.accent }};padding-left:16px;font:italic 21px/1.5 Georgia,serif">{{ rich(b.text) }}<br><span style="font:14px Arial,sans-serif">{{ rich(b.author) }}</span></div>
+          {% elif b.kind == 'divider' %}
+            <div style="height:{{ b.height }}px;line-height:{{ b.height }}px;font-size:1px;background:{{ b.color }}">&nbsp;</div>
+          {% elif b.kind == 'spacer' %}
+            <div style="height:{{ b.height }}px;line-height:{{ b.height }}px;font-size:1px">&nbsp;</div>
+          {% elif b.kind == 'footer' %}
+            <div style="font-size:12px;line-height:1.7">{{ rich(b.text) }}{% if b.url %}<br><a href="{{ b.url }}" style="color:{{ theme.accent }}">{{ rich(b.label) }}</a>{% endif %}</div>
+          {% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </table>
+  </td></tr>
+</table>
+</body>
+</html>

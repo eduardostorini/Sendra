@@ -1,0 +1,90 @@
+{% extends 'layouts/base.html' %}
+{% set title = 'Companies' %}
+{% block content %}
+<div class="page-heading">
+  <div>
+    <div class="title-row"><h1>Companies</h1><span class="count-badge">{{ '{:,}'.format(metrics.total) }}</span></div>
+    <p>Explore companies and the people you know at each one.</p>
+  </div>
+  <div class="heading-actions">
+    <a class="btn" href="{{ url_for('contacts.import_contacts') }}"><i data-lucide="upload"></i>Import contacts</a>
+    <a class="btn primary" href="{{ url_for('contacts.create') }}"><i data-lucide="plus"></i>Add Contact</a>
+  </div>
+</div>
+<div class="metrics">
+  {% for label,value,icon,color in [
+    ('Total Companies',metrics.total,'building-2','orange'),
+    ('With Domain',metrics.domains,'globe','blue'),
+    ('Multiple Contacts',metrics.multiple,'users-round','purple'),
+    ('Linked Contacts',metrics.contacts,'contact-round','green')] %}
+    <article class="metric-card">
+      <div class="metric-top"><span class="metric-icon {{ color }}"><i data-lucide="{{ icon }}"></i></span></div>
+      <span>{{ label }}</span>
+      <div class="metric-bottom"><strong>{{ '{:,}'.format(value) }}</strong></div>
+    </article>
+  {% endfor %}
+</div>
+<section class="data-card">
+  <nav class="tabs">
+    {% for key,label in [('all','All Companies'),('recent','Recently Added'),('multiple','Multiple Contacts'),('missing','Missing Domain')] %}
+      <a class="{{ 'active' if tab == key }}" href="{{ link(tab=key) }}">{{ label }}</a>
+    {% endfor %}
+  </nav>
+  {% from 'partials/directory.html' import controls, headers %}
+  {{ controls('companies', [('name','Company'),('domain','Domain'),('people','Contacts'),
+      ('industry','Industry'),('country','Country'),('created','First added')],
+      'people','companies.company_suggestions',link) }}
+  <div id="company-results" data-results>
+    <div class="table-scroll">
+      <table>
+        <thead><tr>
+          {{ headers([('name','Company'),('people','Contacts'),('industry','Industry'),
+                      ('country','Country'),('created','First added')], 'people',link, ['people','industry']) }}
+          <th></th>
+        </tr></thead>
+        <tbody>
+        {% for row in rows %}
+          {% set target = link(company=row.key) %}
+          <tr>
+            <td>
+              <a href="{{ target }}" class="contact-cell">
+                <span class="avatar small">{{ (row.name or row.domain)[:2]|upper }}</span>
+                <span><b>{{ row.name or row.domain }}</b>
+                  {% if row.name and row.domain %}<small>{{ row.domain }}</small>{% endif %}
+                </span>
+              </a>
+            </td>
+            <td><a href="{{ target }}" class="status status-lead">{{ row.people }}</a></td>
+            <td>{{ row.industry or '—' }}</td>
+            <td>{{ row.country or '—' }}</td>
+            <td>{{ row.created.strftime('%b %d, %Y') }}</td>
+            <td><a href="{{ target }}" class="icon-btn" aria-label="View contacts at {{ row.name or row.domain }}"><i data-lucide="chevron-right"></i></a></td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if rows %}
+    <div class="pagination">
+      <span>Showing {{ (page-1)*size+1 }}–{{ (page-1)*size+rows|length }} of {{ '{:,}'.format(total) }} companies</span>
+      <div>
+        {% if page > 1 %}<a class="icon-btn" href="{{ link(page=page-1) }}" aria-label="Previous page"><i data-lucide="chevron-left"></i></a>{% endif %}
+        <span>Page {{ page }} of {{ pages }}</span>
+        {% if page < pages %}<a class="icon-btn" href="{{ link(page=page+1) }}" aria-label="Next page"><i data-lucide="chevron-right"></i></a>{% endif %}
+      </div>
+    </div>
+    {% else %}
+      <div class="empty-state">
+        <div class="empty-illustration"><i data-lucide="building-2"></i></div>
+        {% if metrics.total %}
+          <h2>No matching companies</h2><a class="btn" href="{{ url_for('companies.list_companies') }}">Clear filters</a>
+        {% else %}
+          <h2>Your companies will appear here</h2>
+          <p>Add a company name, domain or website to a contact to get started.</p>
+          <a class="btn primary" href="{{ url_for('contacts.create') }}">Add Contact</a>
+        {% endif %}
+      </div>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

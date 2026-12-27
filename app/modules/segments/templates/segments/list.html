@@ -1,0 +1,51 @@
+{% extends 'segments/base.html' %}
+{% block directory %}
+<header class="page-heading">
+  <div><h1>Segments</h1><p>Organize contacts into manual lists or audiences that update automatically.</p></div>
+  <a class="btn primary" href="{{ url_for('segments.edit') }}"><i data-lucide="plus"></i>New segment</a>
+</header>
+<section class="data-card">
+  <nav class="tabs">
+    {% for key,label in [('all','All segments'),('manual','Manual'),('dynamic','Dynamic')] %}
+      <a href="?tab={{ key }}&q={{ term|urlencode }}" class="{{ 'active' if key==tab }}">{{ label }}</a>
+    {% endfor %}
+  </nav>
+  <form class="toolbar">
+    <input type="hidden" name="tab" value="{{ tab }}">
+    <label class="search-input"><i data-lucide="search"></i><input type="search" name="q" value="{{ term }}" placeholder="Search segments…" aria-label="Search segments"></label>
+    <button class="btn compact">Search</button>
+    {% if term %}<a class="btn compact" href="?tab={{ tab }}">Clear</a>{% endif %}
+  </form>
+  {% if rows %}
+  <div class="table-scroll">
+    <table>
+      <thead><tr><th>Segment</th><th>Type</th><th>Contacts</th><th>Status</th><th>Last built</th><th></th></tr></thead>
+      <tbody>
+      {% for item,count in rows %}
+        <tr>
+          <td><a class="contact-cell" href="{{ url_for('segments.detail',segment_id=item.id) }}">
+            <span class="metric-icon {{ 'purple' if item.dynamic else 'orange' }}"><i data-lucide="{{ 'list-filter' if item.dynamic else 'list' }}"></i></span>
+            <span><b>{{ item.name }}</b><small>{{ item.description|truncate(65) or ('%d filters'|format(item.rules|length) if item.dynamic else 'Manual list') }}</small></span>
+          </a></td>
+          <td>{{ 'Dynamic' if item.dynamic else 'Manual' }}</td>
+          <td><a class="status status-lead" href="{{ url_for('segments.detail',segment_id=item.id) }}">{{ '{:,}'.format(count) }}</a></td>
+          <td><span class="status status-{{ item.status|lower }}">{{ item.status }}</span></td>
+          <td>{{ item.refreshed_at.strftime('%b %d, %Y · %H:%M UTC') if item.refreshed_at else '—' }}</td>
+          <td><a class="btn compact" href="{{ url_for('segments.edit',segment_id=item.id) }}">Edit</a></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+    <div class="empty-state">
+      <div class="empty-illustration"><i data-lucide="layers"></i></div>
+      {% if term %}<h2>No matching segments</h2><a class="btn" href="?tab={{ tab }}">Clear search</a>
+      {% else %}<h2>Create your first {{ tab if tab != 'all' }} segment</h2>
+        <p>Import contacts into an empty list or use filters to build a dynamic audience.</p>
+        <a class="btn primary" href="{{ url_for('segments.edit') }}">Create segment</a>
+      {% endif %}
+    </div>
+  {% endif %}
+</section>
+{% endblock %}
