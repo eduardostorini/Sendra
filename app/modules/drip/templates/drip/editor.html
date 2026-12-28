@@ -1,0 +1,115 @@
+{% extends 'layouts/base.html' %}
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static',filename='css/drip.css') }}">
+<script id="drip-data" type="application/json">{{ data|tojson }}</script>
+<div id="drip" x-data="dripEditor()" x-cloak data-url="{{ url_for('drip.editor') }}">
+  <header class="dr-head">
+    <div>
+      <h1>Drip Campaign</h1>
+      <select aria-label="Open campaign" :value="item.id || ''" @change="openItem($event.target)" :disabled="busy">
+        <option value="">New campaign</option>
+        <template x-for="entry in items" :key="entry.id">
+          <option :value="entry.id" x-text="entry.name+' · '+entry.status"></option>
+        </template>
+      </select>
+    </div>
+    <div class="dr-actions">
+      <span class="dr-status" x-text="dirty ? 'Unsaved' : item.status"></span>
+      <button class="btn" x-show="editable" type="submit" form="dr-editor" :disabled="busy"><i data-lucide="save"></i>Save draft</button>
+      <button class="btn primary" x-show="item.status!=='Completed'" :disabled="busy" @click="review()">
+        <i data-lucide="power"></i><span x-text="item.status==='Active'?'Pause':item.status==='Paused'?'Resume':'Activate'"></span>
+      </button>
+    </div>
+  </header>
+  <p class="dr-notice" x-show="notice" x-text="notice" role="status"></p>
+  <form id="dr-editor" x-ref="editor" @submit.prevent="save()" @input="dirty=true">
+    <fieldset :disabled="!editable || busy" class="dr-setup">
+      <div class="dr-inputs">
+        <label>Campaign name<input x-model="item.name" required maxlength="160" placeholder="Welcome series"></label>
+        <label>Recipient list
+          <select x-model.number="item.list_id" required>
+            <option value="">Select a list</option>
+            <template x-for="list in lists" :key="list.id"><option :value="list.id" x-text="list.name"></option></template>
+          </select>
+        </label>
+      </div>
+      <a x-show="!lists.length" href="/s/segments">Create a contact list</a>
+      <div class="dr-account">
+        <div class="dr-title"><i data-lucide="mail"></i><b>Sending account</b>
+          <small x-text="smtp ? 'Workspace SMTP' : 'SMTP not configured'"></small>
+        </div>
+        <label>From
+          <select x-model.number="item.account_id" required>
+            {% for account in data.accounts %}
+              <option value="{{ account.id }}">{{ account.sender }} · {{ account.address }}{{ ' (Default)' if account.is_default }}</option>
+            {% else %}
+              <option value="">Add an email account first</option>
+            {% endfor %}
+          </select>
+        </label>
+        <a href="{{ settings_url('email-accounts') }}">Manage email accounts</a>
+        <progress :value="account.used" :max="account.daily_limit || 1"></progress>
+        <p><b x-text="account.used+' / '+(account.daily_limit || 0)"></b> attempts today across all drip campaigns. Resets at midnight in {{ campaign_timezone }}.</p>
+      </div>
+    </fieldset>
+    <section class="dr-sequence">
+      <div class="dr-title"><h2>Email sequence</h2><small x-text="item.steps.length+' emails'"></small>
+        <button class="btn" type="button" x-show="editable" @click="appendStep()"><i data-lucide="plus"></i>Add day</button>
+      </div>
+      <div class="dr-metrics" x-show="item.id && !editable">
+        <template x-for="(count,status) in stats[item.id] || {}"><span x-text="status+' · '+count"></span></template>
+      </div>
+      <div class="dr-lane">
+        <template x-for="(step,index) in item.steps" :key="step.key">
+          <article class="dr-step" :class="{selected:current===index}">
+            <button type="button" @click="selectStep(index)">
+              <span class="dr-day" x-text="'Day '+step.day"></span>
+              <span class="dr-copy"><b x-text="step.subject.trim() || (index ? 'Reply to previous email' : 'Untitled email')"></b><small x-text="step.body || 'Write your message'"></small></span>
+              <i data-lucide="chevron-right"></i>
+            </button>
+            <button type="button" class="icon-btn" x-show="editable && index>0" title="Remove email" @click="removeStep(index)"><i data-lucide="trash-2"></i></button>
+          </article>
+        </template>
+      </div>
+      <p>Day 1 starts with each contact’s first email. When the daily limit is reached, remaining contacts wait until the next day.</p>
+    </section>
+    <section class="dr-compose">
+      <div class="dr-title"><h2 x-text="'Day '+activeStep.day"></h2>
+        <button class="btn" type="button" @click="preview=!preview"><i data-lucide="eye"></i><span x-text="preview?'Edit':'Preview'"></span></button>
+      </div>
+      <div x-show="!preview">
+        <fieldset :disabled="!editable || busy">
+          <label>Sequence day<input type="number" x-model.number="activeStep.day" :readonly="current===0" min="1" max="3650" required></label>
+          <label>Subject<input x-ref="subject" @focus="target='subject'" x-model="activeStep.subject" maxlength="255" :required="current===0" :placeholder="current ? 'Leave blank to reply to the previous email' : 'Welcome, {first_name|friend}'"></label>
+          <p x-show="current > 0">Leave the subject blank to reply to the previous email. Enter a subject to start a new conversation.</p>
+          <label>Message<textarea x-ref="body" @focus="target='body'" x-model="activeStep.body" rows="9" required maxlength="50000" placeholder="Hi {first_name|there},"></textarea></label>
+          <strong>Insert variable</strong>
+          <div class="dr-vars">
+            <template x-for="token in tokens">
+              <button type="button" x-text="'{'+token+'}'" @mousedown.prevent @click="insertToken(token)"></button>
+            </template>
+          </div>
+          <p>Use {first_name|there} to display “there” when the first name is missing.</p>
+        </fieldset>
+      </div>
+      <article class="dr-preview" x-show="preview">
+        <small x-text="'To · '+sample.email"></small>
+        <h3 x-text="previewSubject()"></h3>
+        <div x-text="renderText(activeStep.body)"></div>
+      </article>
+    </section>
+  </form>
+  <dialog x-ref="confirm" aria-labelledby="dr-confirm-title">
+    <h2 id="dr-confirm-title" x-text="item.status==='Active'?'Pause campaign?':'Activate campaign?'"></h2>
+    <p x-text="item.name"></p>
+    <p x-text="listName+' · '+item.steps.length+' emails · '+account.daily_limit+' per day'"></p>
+    <p x-text="account.address"></p>
+    <p x-text="item.status==='Active'?'Messages already in progress may finish.':'Eligible contacts will receive the sequence automatically.'"></p>
+    <div class="dr-actions">
+      <button class="btn" @click="$refs.confirm.close()">Cancel</button>
+      <button class="btn primary" :disabled="busy" @click="setStatus()" x-text="item.status==='Active'?'Pause':'Confirm activation'"></button>
+    </div>
+  </dialog>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static',filename='js/drip.js',v='replies') }}"></script>{% endblock %}

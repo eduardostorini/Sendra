@@ -1,13 +1,13 @@
 from datetime import datetime, timedelta, timezone
 from sqlalchemy import func, or_
-from app.extensions import db
-from app.modules.segments.tasks import contacts_changed
-from app.modules.segments.models import Membership, SegmentAttributes
+from app.extensions import db, workspace_key
+from app.modules.segments.models import Membership, Segment, SegmentAttributes
 from sqlalchemy.orm import with_expression
 from app.modules.tables import apply_filters, day_value, ordering
-from .models import Contact, ContactActivity, Tag
+from .models import Contact, ContactActivity, GlobalSuppression, Tag
 from .validators import normalize_email
 from .email_validation import last_check
+from .custom_fields import save_attributes
 
 
 LIFECYCLE_STATUSES = ['Subscriber','Lead','Marketing Qualified Lead','Sales Qualified Lead','Opportunity','Customer','Inactive']
@@ -34,12 +34,18 @@ def contact_columns():
 
 
 def contact_base(args, include_deleted=False, segment=None):
-    q = Contact.query.filter(Contact.workspace_id == "default")
+    q = Contact.query.filter(Contact.workspace_id == workspace_key())
     if segment is not None:
         q = q.join(Membership, Membership.contact_id == Contact.id).filter(
             Membership.segment_id == segment.id, Contact.workspace_id == segment.workspace_id,
             Contact.deleted_at.is_(None)
         )
+    elif args.get("segment_id"):
+        segment_id = args.get("segment_id", type=int)
+        members = db.select(Membership.contact_id).join(Segment).where(
+            Segment.workspace_id == workspace_key(), Segment.id == segment_id
+        )
+        q = q.filter(Contact.id.in_(members))
     tab = args.get("tab", "all") if segment is None else "all"
     if tab == "trash": q = q.filter(Contact.deleted_at.is_not(None))
     elif not include_deleted: q = q.filter(Contact.deleted_at.is_(None))
@@ -72,7 +78,7 @@ def metrics():
     return {"total": base.count(), "new": base.filter(Contact.created_at >= since).count(), "qualified": base.filter(Contact.lifecycle_status.in_(["Marketing Qualified Lead", "Sales Qualified Lead"])).count(), "customers": base.filter(Contact.lifecycle_status == "Customer").count()}
 
 
-def save_contact(data, contact=None, source="Manual"):
+def save_contact(data, contact=None, source="Manual", *, commit=True):
     if data.get("lifecycle_status") and data["lifecycle_status"] not in LIFECYCLE_STATUSES:
         raise ValueError("Choose a valid lifecycle status.")
     email = normalize_email(data.get("email"))
@@ -81,6 +87,22 @@ def save_contact(data, contact=None, source="Manual"):
     if duplicate.first(): raise ValueError("A contact with this email already exists.")
     is_new = contact is None
     contact = contact or Contact()
+    data = dict(data)
+    # Suppression takes precedence over the form's default Subscriber stage.
+    suppressed = GlobalSuppression.matches(email) or data.get("email_status") == "Bounced"
+    if suppressed:
+        protected = {"Blocked", "Unsubscribed", "Manually Unsubscribed"}
+        if contact.subscription_status in protected:
+            data["subscription_status"] = contact.subscription_status
+        elif data.get("subscription_status") not in protected:
+            data["subscription_status"] = "Blacklisted"
+        if (data.get("lifecycle_status") or contact.lifecycle_status or "Subscriber") == "Subscriber":
+            data["lifecycle_status"] = "Blacklisted"
+    else:
+        if (data.get("subscription_status") or contact.subscription_status) == "Blacklisted":
+            data["subscription_status"] = "Unknown"
+        if (data.get("lifecycle_status") or contact.lifecycle_status) == "Blacklisted":
+            data["lifecycle_status"] = "Lead"
     changes = []
     for field in ALLOWED_FIELDS:
         if field in data:
@@ -104,14 +126,16 @@ def save_contact(data, contact=None, source="Manual"):
             contact.email_status = "Unverified"
     if is_new: db.session.add(contact)
     db.session.flush()
+    changes.extend(save_attributes(contact, data))
     db.session.add(ContactActivity(contact_id=contact.id, type="created" if is_new else "updated", description="Contact created" if is_new else f"Contact updated ({', '.join(changes[:5])})", source=source, metadata_json={"fields": changes}))
-    db.session.commit()
-    contacts_changed()
+    if contact.email_status == "Bounced":
+        GlobalSuppression.add_email(contact.email, "Contact marked as bounced")
+    if commit:
+        db.session.commit()
     return contact
 
 
 def soft_delete(contact):
     contact.deleted_at = datetime.now(timezone.utc); db.session.add(ContactActivity(contact_id=contact.id, type="deleted", description="Contact moved to trash"))
     db.session.commit()
-    contacts_changed()
 

@@ -7,7 +7,7 @@
     {% if contact.lifecycle_status not in lifecycle_statuses %}
       <option selected disabled>{{ contact.lifecycle_status }}</option>
     {% endif %}
-    {% for stage in lifecycle_statuses %}
+    {% for stage in lifecycle_statuses if stage != 'Subscriber' or contact.subscription_status != 'Blacklisted' %}
       <option {{ 'selected' if stage == contact.lifecycle_status }}>{{ stage }}</option>
     {% endfor %}
   </select>

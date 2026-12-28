@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ config.name }}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/visitor-form.css') }}">
+  <script defer src="{{ url_for('static', filename='js/visitor-form.js') }}"></script>
+</head>
+<body>
+  <main class="{{ config.style }}" style="{{ config.customCss }}">
+    {% if done %}
+      <div role="status" tabindex="-1">{{ config.message if config.submit == 'message' else 'Submitted successfully.' }}</div>
+    {% endif %}
+    {% if not done or config.submit == 'remain' %}
+      <h1>{{ config.name }}</h1>
+      {% if config.description %}<p>{{ config.description }}</p>{% endif %}
+      {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+      <form method="post" action="{{ request.path }}" autocomplete="on">
+        <input type="hidden" name="ticket" value="{{ ticket }}">
+        <label class="trap" aria-hidden="true">Leave this blank<input name="_leave_blank" tabindex="-1" autocomplete="off"></label>
+        <fieldset>
+        {% for field in config.selectedFields %}
+          {% set kind = field.inputType %}
+          {% set key = 'answer_' ~ field.id %}
+          {% set previous = request.form.getlist(key) if request.method == 'POST' else [] %}
+          {% set value = previous|first|default('') %}
+          {% set required = 'required' if field.required else '' %}
+          {% if kind == 'page' %}
+            </fieldset><fieldset>
+          {% elif kind == 'description' %}
+            <p>{{ field.placeholder or field.label }}</p>
+          {% elif kind == 'hidden' %}
+            <input type="hidden" name="{{ key }}" value="{{ field.placeholder }}">
+          {% else %}
+            <div class="question">
+              {% if kind in ['radio', 'checkbox'] %}
+                <div role="group" aria-labelledby="{{ key }}" data-required="{{ required }}">
+                  <strong id="{{ key }}">{{ field.label }}{{ ' *' if required }}</strong>
+                  {% for option in choices(field) %}
+                    <label class="choice"><input type="{{ kind }}" name="{{ key }}" value="{{ option }}"
+                       {{ 'checked' if option in previous }} {{ required if kind == 'radio' }}>{{ option }}</label>
+                  {% endfor %}
+                </div>
+              {% else %}
+                <label for="{{ key }}">{{ field.label }}{{ ' *' if required }}
+                  {% if kind == 'captcha' %} · {{ challenge }} + 3 = ?{% endif %}
+                </label>
+                {% if kind in ['select','country','rating'] %}
+                  <select id="{{ key }}" name="{{ key }}" {{ required }}>
+                    <option value="">{{ field.placeholder or 'Choose…' }}</option>
+                    {% for option in choices(field) %}
+                      <option {{ 'selected' if option == value }}>{{ option }}</option>
+                    {% endfor %}
+                  </select>
+                {% elif kind == 'textarea' %}
+                  <textarea id="{{ key }}" name="{{ key }}" rows="4" maxlength="4000"
+                            placeholder="{{ field.placeholder }}" {{ required }}>{{ value }}</textarea>
+                {% elif kind == 'captcha' %}
+                  <input id="{{ key }}" name="{{ key }}" required inputmode="numeric" autocomplete="off">
+                {% else %}
+                  <input id="{{ key }}" name="{{ key }}" type="{{ 'text' if kind == 'company' else kind }}"
+                         value="{{ value }}" placeholder="{{ field.placeholder }}" {{ required }}
+                         {% if kind in ['number','range'] %}min="{{ field.min }}" max="{{ field.max }}"{% endif %}>
+                {% endif %}
+              {% endif %}
+              {% if field.help %}<small>{{ field.help }}</small>{% endif %}
+            </div>
+          {% endif %}
+        {% endfor %}
+        </fieldset>
+        <footer>
+          <button type="button" id="back" hidden>Back</button>
+          <span aria-live="polite"></span>
+          <button type="submit" id="send">{{ config.submitLabel }}</button>
+        </footer>
+      </form>
+    {% endif %}
+  </main>
+</body>
+</html>

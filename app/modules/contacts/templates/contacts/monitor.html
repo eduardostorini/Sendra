@@ -1,16 +1,21 @@
 {% extends 'layouts/base.html' %}
 {% block content %}
 <link rel="stylesheet" href="{{ url_for('static',filename='css/monitor.css') }}">
+<link rel="stylesheet" href="{{ url_for('static',filename='css/settings.css') }}">
+<div class="pref-layout">
+{% with section='email-validation' %}{% include 'partials/settings_nav.html' %}{% endwith %}
 <div class="email-monitor">
   <header>
     <div>
       <small>Settings / Email</small>
       <h1>Email Validation</h1>
-      <p>Validate email domains using DNS and MX records. Results show mail routing, not mailbox availability.</p>
+      <p>Every 5 minutes, Sendra queues up to 500 unverified emails per workspace. Inconclusive results are retried after 24 hours.</p>
+      <p>DNS and MX checks show whether a domain can receive email, not whether an individual mailbox exists.</p>
     </div>
     <span id="monitor-connection" role="status">Live</span>
   </header>
   <div id="monitor-results">{% include 'contacts/_monitor_results.html' %}</div>
+</div>
 </div>
 {% endblock %}
 {% block scripts %}<script defer src="{{ url_for('static',filename='js/monitor.js') }}"></script>{% endblock %}

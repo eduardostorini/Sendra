@@ -1,18 +1,19 @@
 {% extends 'layouts/base.html' %}
 {% block content %}
+{% set item = 'campaign' if active == 'campaigns' else 'email' %}
 <link rel="stylesheet" href="{{ url_for('static',filename='css/emails.css') }}">
 <div class="mail-room">
   <header class="mail-bar">
     <div>
-      <h1>Emails</h1>
-      <p>Build and manage your email designs.</p>
+      <h1>{{ title }}</h1>
+      <p>{{ 'Design and manage your email campaigns.' if active == 'campaigns' else 'Build and manage your email designs.' }}</p>
     </div>
-    <a class="btn primary" href="{{ url_for('emails.editor') }}"><i data-lucide="plus"></i>Create email</a>
+    <a class="btn primary" href="{{ url_for('.editor') }}"><i data-lucide="plus"></i>Create {{ item }}</a>
   </header>
-  <div class="mail-heading"><h2>Start with a template</h2><a href="{{ url_for('emails.editor') }}">Start from scratch →</a></div>
+  <div class="mail-heading"><h2>Start with a template</h2><a href="{{ url_for('.editor') }}">Start from scratch →</a></div>
   <section class="mail-gallery">
     {% for key,html in previews.items() %}
-      <a class="mail-sample" href="{{ url_for('emails.editor',template=key) }}">
+      <a class="mail-sample" href="{{ url_for('.editor',template=key) }}">
         <div class="mail-thumbnail">
           <iframe title="{{ templates[key].internal_name }} preview" sandbox="" tabindex="-1" srcdoc="{{ html|forceescape }}"></iframe>
         </div>
@@ -22,28 +23,28 @@
   </section>
   <section class="mail-library">
     <div class="mail-heading">
-      <h2>My emails <span>{{ page.total }}</span></h2>
+      <h2>My {{ active }} <span>{{ page.total }}</span></h2>
       <form method="get">
-        <input type="search" name="q" placeholder="Search name or subject" aria-label="Search emails" value="{{ term }}">
-        <button class="btn compact">Search</button>{% if term %}<a href="{{ url_for('emails.library') }}">Clear</a>{% endif %}
+        <input type="search" name="q" placeholder="Search name or subject" aria-label="Search {{ active }}" value="{{ term }}">
+        <button class="btn compact">Search</button>{% if term %}<a href="{{ url_for('.library') }}">Clear</a>{% endif %}
       </form>
     </div>
     {% if page.items %}
     <div class="mail-scroll">
       <table>
-        <thead><tr><th>Internal name</th><th>Subject</th><th>From</th><th>Last edited (UTC)</th><th>Actions</th></tr></thead>
+        <thead><tr><th>Internal name</th><th>Subject</th><th>From</th><th>Last edited ({{ browser_timezone().key }})</th><th>Actions</th></tr></thead>
         <tbody>
         {% for draft in page.items %}
         <tr>
-          <td><a href="{{ url_for('emails.editor',key=draft.id) }}">{{ draft.internal_name }}</a></td>
+          <td><a href="{{ url_for('.editor',key=draft.id) }}">{{ draft.internal_name }}</a></td>
           <td>{{ draft.subject or '—' }}</td>
           <td>{{ draft.from_address or '—' }}</td>
-          <td>{{ draft.updated_at.strftime('%b %d, %Y · %H:%M') }}</td>
+          <td>{{ (draft.updated_at|browser_time).strftime('%b %d, %Y · %H:%M') }}</td>
           <td><div class="mail-actions">
-            <a class="btn compact" href="{{ url_for('emails.editor',key=draft.id) }}">Edit</a>
+            <a class="btn compact" href="{{ url_for('.editor',key=draft.id) }}">Edit</a>
             {% for action in ['duplicate','delete'] %}
-              <form method="post" action="{{ url_for('emails.'+action,key=draft.id) }}"
-                    {% if action=='delete' %}onsubmit="return confirm('Delete this email draft and its attachments?')"{% endif %}>
+              <form method="post" action="{{ url_for('.'+action,key=draft.id) }}"
+                    {% if action=='delete' %}onsubmit="return confirm('Delete this {{ item }} draft and its attachments?')"{% endif %}>
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="revision" value="{{ draft.revision }}">
                 <button class="btn compact {{ action }}">{{ action|title }}</button>
@@ -58,16 +59,16 @@
     {% else %}
       <div class="mail-empty">
         <span><i data-lucide="mail-plus"></i></span>
-        {% if term %}<h3>No matching emails</h3><a href="{{ url_for('emails.library') }}">Clear search</a>
-        {% else %}<h3>Create your first email</h3><p>Choose a template above or start with a blank email.</p>
-          <a href="{{ url_for('emails.editor') }}" class="btn">Start from scratch</a>
+        {% if term %}<h3>No matching {{ active }}</h3><a href="{{ url_for('.library') }}">Clear search</a>
+        {% else %}<h3>Create your first {{ item }}</h3><p>Choose a template above or start with a blank {{ item }}.</p>
+          <a href="{{ url_for('.editor') }}" class="btn">Start from scratch</a>
         {% endif %}
       </div>
     {% endif %}
     {% if page.pages>1 %}<footer class="mail-actions">
-      {% if page.has_prev %}<a href="{{ url_for('emails.library',q=term,page=page.prev_num) }}">← Previous</a>{% endif %}
+      {% if page.has_prev %}<a href="{{ url_for('.library',q=term,page=page.prev_num) }}">← Previous</a>{% endif %}
       Page {{ page.page }} of {{ page.pages }}
-      {% if page.has_next %}<a href="{{ url_for('emails.library',q=term,page=page.next_num) }}">Next →</a>{% endif %}
+      {% if page.has_next %}<a href="{{ url_for('.library',q=term,page=page.next_num) }}">Next →</a>{% endif %}
     </footer>{% endif %}
   </section>
 </div>

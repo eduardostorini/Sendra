@@ -12,7 +12,7 @@
     <p>{{ 'Waiting for a worker…' if state=='Queued' else 'Checking mail routing in the background…' }}</p>
   {% elif check %}
     <p>{{ check.metadata_json.reason or 'The check timed out. Please try again.' }}</p>
-    <small>{{ check.created_at.strftime('%b %d, %Y · %H:%M UTC') }}</small>
+    <small>{{ (check.created_at|browser_time).strftime('%b %d, %Y · %H:%M %Z') }}</small>
   {% endif %}
   <p>DNS checks mail routing only. Mailbox existence is unconfirmed.</p>
   {% if not contact.deleted_at %}

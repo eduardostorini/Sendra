@@ -1,0 +1,50 @@
+{% set selected = editing.workspaces|map(attribute='id')|list if editing else [current_workspace.id] %}
+<h2>{{ 'Edit user' if editing else 'Add user' }}</h2>
+<form class="user-editor" method="post" action="{{ url_for('save_user', user_id=editing.id if editing else none) }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <label>Full name
+    <input name="name" required maxlength="120" autocomplete="name" placeholder="Full name"
+           value="{{ editing.name if editing else '' }}">
+  </label>
+  <label>Email address
+    <input type="email" name="email" required maxlength="320" autocomplete="email" placeholder="name@company.com"
+           value="{{ editing.email if editing else '' }}">
+  </label>
+  <fieldset>
+    <legend>Workspaces</legend>
+    <div class="user-memberships">
+      {% for space in workspaces %}
+        <label>
+          <input type="checkbox" name="workspace_id" value="{{ space.id }}" {% if space.id in selected %}checked{% endif %}>
+          {{ space.name }}
+          {% if space.id == current_workspace.id %}<small>Current</small>{% endif %}
+        </label>
+      {% endfor %}
+    </div>
+  </fieldset>
+  <div class="user-actions">
+    <small>Choose one or more workspaces. This directory records membership only. Sign-in is unavailable.</small>
+    {% if editing %}<a class="btn" href="{{ settings_url('users') }}">Cancel</a>{% endif %}
+    <button class="btn primary" type="submit">
+      <i data-lucide="{{ 'check' if editing else 'user-plus' }}"></i>{{ 'Save changes' if editing else 'Add user' }}
+    </button>
+  </div>
+</form>
+</article>
+<article class="pref-card">
+  <h2>{{ heading }} · {{ users|length }}</h2>
+  {% for user in users %}
+    <div class="pref-row user-entry">
+      <div><b>{{ user.name }}</b><small>{{ user.email }}</small></div>
+      <div class="user-memberships">
+        {% for space in user.workspaces %}
+          <span class="ws-state {{ 'is-current' if space.id == current_workspace.id }}">{{ space.name }}</span>
+        {% endfor %}
+      </div>
+      <a class="btn" href="{{ url_for('settings', section='users', edit=user.id) }}" aria-label="Edit {{ user.name }}">
+        <i data-lucide="pencil"></i>Edit
+      </a>
+    </div>
+  {% else %}
+    <p>No users added yet.</p>
+  {% endfor %}

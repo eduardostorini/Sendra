@@ -11,23 +11,28 @@
 </div>
 {% endmacro %}
 {% block content %}
-<link rel="stylesheet" href="{{ url_for('static',filename='css/emails.css') }}">
-<div id="builder" class="mail-room" data-save="{{ url_for('emails.save',key=draft.id if draft else none) }}"
-     data-preview="{{ url_for('emails.preview') }}" data-lookup="{{ url_for('deals.search_contacts') }}">
+<link rel="stylesheet" href="{{ url_for('static',filename='css/emails.css',v='test-send') }}">
+<div id="builder" class="mail-room" data-save="{{ url_for('.save',key=draft.id if draft else none) }}"
+     data-preview="{{ url_for('.preview') }}" data-lookup="{{ url_for('deals.search_contacts') }}">
   <header class="mail-bar">
     <div class="mail-actions">
-      <a class="btn square" href="{{ url_for('emails.library') }}" aria-label="Back to emails">←</a>
-      <h1>Email builder</h1>
+      <a class="btn square" href="{{ url_for('.library') }}" aria-label="Back to {{ active }}">←</a>
+      <h1>{{ title }}</h1>
       <span id="save-state" role="status">{{ 'Saved' if draft else 'New draft' }}</span>
     </div>
     <div class="mail-actions">
       <button class="btn" id="preview"><i data-lucide="eye"></i>Preview</button>
       <button class="btn primary" id="save"><i data-lucide="save"></i>Save draft</button>
+      {% if active == 'campaigns' %}
+      <button class="btn" id="send-test"><i data-lucide="mail-check"></i>Send test email</button>
+      <button class="btn primary" id="send-list"><i data-lucide="send"></i>Send to list</button>
+      {% endif %}
     </div>
   </header>
   <p id="builder-error" role="alert" hidden></p>
   <div class="mail-basics mail-panel">
-    {{ field('internal_name','Internal Name','Name for your team',180) }}
+    {% if active == 'campaigns' %}<h2 class="mail-info-heading">Other information</h2>{% endif %}
+    {{ field('internal_name','Campaign name' if active == 'campaigns' else 'Internal Name','Name for your team',180) }}
     {{ field('subject','Subject','Add a subject line') }}
     {{ field('preheader','Preheader Text','Inbox preview text') }}
   </div>
@@ -53,7 +58,7 @@
       <nav class="mail-tabs" aria-label="Editor">
         <button data-tab="blocks" aria-pressed="true">Content</button>
         <button data-tab="theme" aria-pressed="false">Design</button>
-        <button data-tab="settings" aria-pressed="false">Settings</button>
+        <button data-tab="settings" aria-pressed="false">{{ 'Advanced' if active == 'campaigns' else 'Settings' }}</button>
       </nav>
       <section id="blocks" class="mail-pane">
         <h2>Content blocks</h2>
@@ -98,6 +103,21 @@
       </section>
       <section id="settings" class="mail-pane" hidden>
         <h2>Sender details</h2>
+        {% if accounts %}
+          <div class="mail-field">
+            <label for="sender-account">Email account</label>
+            <select id="sender-account">
+              <option value="">Custom sender</option>
+              {% for account in accounts %}
+                <option value="{{ account.address }}" data-sender="{{ account.sender }}"
+                  {{ 'selected' if data.from_address==account.address and data.from_name==account.sender }}>
+                  {{ account.sender }} · {{ account.address }}{{ ' (Default)' if account.is_default }}
+                </option>
+              {% endfor %}
+            </select>
+          </div>
+        {% endif %}
+        <a href="{{ settings_url('email-accounts') }}" target="_blank" rel="noopener">Manage email accounts</a>
         <div class="mail-fields">
           {{ field('from_name','From name','Sender name',180) }}
           {{ field('from_address','From address','name@company.com',320,'email') }}
@@ -133,6 +153,13 @@
           {% for token in tokens %}
             <option value="{{ token|replace('_','') }}">{{ token|replace('_',' ')|title }}</option>
           {% endfor %}
+          {% if custom_fields %}
+            <optgroup label="Custom fields">
+              {% for key, label in custom_fields.items() %}
+                <option value="{{ key }}">{{ label }} · {{ '{' ~ key ~ '}' }}</option>
+              {% endfor %}
+            </optgroup>
+          {% endif %}
         </select>
       </label>
       <label>Fallback (optional)
@@ -147,6 +174,39 @@
       </div>
     </form>
   </dialog>
+  {% if active == 'campaigns' %}
+  <dialog id="campaign-test" aria-labelledby="test-heading">
+    <form id="test-form">
+      <h2 id="test-heading">Send test email</h2>
+      <p>Only this address will receive the test. Personalization uses sample data.</p>
+      <label>Recipient email
+        <input type="email" id="test-address" required maxlength="320" autofocus placeholder="you@example.com">
+      </label>
+      <p id="test-status" role="status"></p>
+      <div class="mail-actions">
+        <button type="button" class="btn" id="close-test">Cancel</button>
+        <button class="btn primary" id="confirm-test">Send test email</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="campaign-send" aria-labelledby="send-heading">
+    <h2 id="send-heading">Send to list</h2>
+    <p id="campaign-subject"></p>
+    <label class="mail-field">Recipient list
+      <select id="campaign-list" required>
+        <option value="">Select a list</option>
+        {% for segment in lists %}<option value="{{ segment.id }}">{{ segment.name }}</option>{% endfor %}
+      </select>
+    </label>
+    {% if not lists %}<p>No ready lists. <a href="/s/segments">Manage segments</a></p>{% endif %}
+    <p id="campaign-count" role="status"></p>
+    <p id="campaign-problem" role="alert"></p>
+    <div class="mail-actions">
+      <button class="btn" id="cancel-send">Cancel</button>
+      <button class="btn primary" id="confirm-send" disabled>Send campaign</button>
+    </div>
+  </dialog>
+  {% endif %}
   <dialog id="mail-preview" aria-label="Email preview">
     <header class="mail-bar">
       <h2>Preview</h2>
@@ -176,4 +236,4 @@
 </div>
 <script id="mail-data" type="application/json">{{ {'message':data,'blocks':blocks,'fonts':fonts}|tojson }}</script>
 {% endblock %}
-{% block scripts %}<script defer src="{{ url_for('static',filename='js/emails.js') }}"></script>{% endblock %}
+{% block scripts %}<script defer src="{{ url_for('static',filename='js/emails.js',v='test-send') }}"></script>{% endblock %}

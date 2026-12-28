@@ -1,0 +1,23 @@
+<div class="account-head">
+  <h2 id="sync-title">Company name sync</h2>
+  <strong role="status">{{ sync.status }}</strong>
+</div>
+<div class="pref-row sync-meter">
+  <progress aria-labelledby="sync-title" max="100" value="{{ sync.progress }}"></progress>
+  <b>{{ sync.progress }}%</b>
+</div>
+{% if sync.timestamp %}
+<dl>
+  <div class="pref-row"><dt>Contacts checked</dt><dd>{{ '{:,}'.format(sync.processed) }} / {{ '{:,}'.format(sync.total) }}</dd></div>
+  {% if sync.progress == 100 %}
+  <div class="pref-row"><dt>Company names filled</dt><dd>{{ '{:,}'.format(sync.updated) }}</dd></div>
+  {% endif %}
+  <div class="pref-row"><dt>Last update</dt><dd><time datetime="{{ sync.timestamp }}">{{ sync.timestamp[:19] | replace('T',' ') }} UTC</time></dd></div>
+</dl>
+{% endif %}
+{% set minutes = sync.interval % 60 == 0 %}
+{% set period = sync.interval / 60 if minutes else sync.interval %}
+<p>Every {{ '%g' | format(period) }} {{ 'minute' if minutes else 'second' }}{{ 's' if period != 1 }},
+  Sendra checks this workspace for contacts with a missing company name.
+  It uses the company domain, website or email domain to find the most common name among matching contacts.
+  Only blank names are filled. Personal email domains such as Gmail, Outlook and Yahoo are skipped.</p>

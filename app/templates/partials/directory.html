@@ -1,3 +1,10 @@
+{% macro location(country, city=None) -%}
+  {%- set flag = country|country_flag -%}
+  {%- if city %}{{ city }}{% if country %}, {% endif %}{% endif -%}
+  {%- if flag %}<span class="country-flag" aria-hidden="true">{{ flag }}</span> {% endif -%}
+  {{ country or ('' if city else '—') }}
+{%- endmacro %}
+
 {% macro headers(columns, default, link, quick=()) %}
   {% set current = request.args.get('sort',default) %}
   {% set direction = request.args.get('direction','asc' if current in ['first_name','name'] else 'desc') %}
@@ -20,7 +27,7 @@
   {% endfor %}
 {% endmacro %}
 
-{% macro controls(entity, columns, default, endpoint, link) %}
+{% macro controls(entity, columns, default, endpoint, link, segment_options=none) %}
   {% set args = request.args %}
   {% set current = args.get('sort',default) %}
   {% set direction = args.get('direction','asc' if current in ['first_name','name'] else 'desc') %}
@@ -28,7 +35,7 @@
   {% for key,label in columns %}
     {% if args.get(key) %}{% set selected.count = selected.count + 1 %}{% endif %}
   {% endfor %}
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/directory.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/directory.css', v='segments') }}">
   <form class="directory-form" method="get" data-suggestions="{{ url_for(endpoint, **(request.view_args or {})) }}">
     {% if entity == 'companies' %}
       <input type="hidden" name="industry_exact" value="{{ '1' if args.get('industry') and args.get('industry_exact')=='1' else '' }}">
@@ -39,6 +46,14 @@
         <i data-lucide="search"></i>
         <input type="search" name="q" value="{{ args.get('q','') }}" placeholder="Search {{ entity }}…" aria-label="Search {{ entity }}">
       </label>
+      {% if segment_options is defined and segment_options is not none %}
+        <select name="segment_id" aria-label="Filter by segment">
+          <option value="">All segments</option>
+          {% for item in segment_options %}
+            <option value="{{ item.id }}" {{ 'selected' if item.id == args.get('segment_id')|int }}>{{ item.name }}</option>
+          {% endfor %}
+        </select>
+      {% endif %}
       <button type="button" class="btn compact" aria-controls="column-panel" aria-expanded="{{ 'true' if selected.count else 'false' }}">
         <i data-lucide="list-filter"></i>Filters <span id="filter-count">{{ selected.count or '' }}</span>
       </button>
@@ -73,11 +88,15 @@
         </label>
       {% endfor %}
       <div>
-        <a class="btn compact" href="{{ link(industry_exact=none, **dict.fromkeys(columns|map('first'),none)) }}">Clear filters</a>
+        {% set clear = dict.fromkeys(columns|map('first'), none) %}
+        {% if segment_options is defined and segment_options is not none %}
+          {% set clear = dict(clear, segment_id=none) %}
+        {% endif %}
+        <a class="btn compact" href="{{ link(industry_exact=none, **clear) }}">Clear filters</a>
         <button class="btn compact primary">Apply filters</button>
       </div>
     </aside>
     <span role="status" class="directory-feedback"></span>
   </form>
-  <script defer src="{{ url_for('static', filename='js/directory.js') }}"></script>
+  <script defer src="{{ url_for('static', filename='js/directory.js', v='selection') }}"></script>
 {% endmacro %}

@@ -1,0 +1,39 @@
+<section class="blacklist-upload" aria-labelledby="upload-title">
+  <h3 id="upload-title">Import CSV or extract emails</h3>
+  <form id="blacklist-import" method="post" enctype="multipart/form-data" action="{{ url_for('import_blacklist') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <fieldset>
+      <label class="blacklist-drop">
+        <input name="file" type="file" accept=".csv,.tsv,.txt,.json" aria-label="Choose file" required>
+        <span class="upload-mark"><i data-lucide="upload-cloud"></i></span>
+        <b id="upload-filename">Drop your file here</b>
+        <small id="upload-detail">CSV, TSV, TXT or JSON</small>
+        <span class="btn">Choose file</span>
+      </label>
+      <div class="blacklist-actions">
+        <label><input type="checkbox" name="header" value="yes" checked> First row contains column names</label>
+        <button type="submit" class="btn" value="preview" hidden>Retry preview</button>
+      </div>
+    </fieldset>
+    <fieldset hidden id="blacklist-mapping">
+      <div class="blacklist-fields">
+        <label>Import type
+          <select name="kind">
+            <option value="email">Extract emails only</option>
+            <option value="domain">Domains</option>
+          </select>
+        </label>
+        <label><input type="checkbox" id="all-columns"> Select all columns</label>
+      </div>
+      <h3 id="column-title">Select email columns</h3>
+      <div class="blacklist-samples"></div>
+      <div class="blacklist-actions">
+        <span id="selected-columns"></span>
+        <button type="submit" class="btn" value="download">Download emails CSV</button>
+        <button type="submit" class="btn primary" value="import" disabled>Upload to blacklist</button>
+      </div>
+    </fieldset>
+    <progress hidden max="100" aria-label="File upload"></progress>
+    <output role="status"></output>
+  </form>
+</section>

@@ -1,0 +1,57 @@
+<dialog class="results-modal save-form-dialog install-dialog" x-ref="installDialog" aria-labelledby="install-title">
+  <header>
+    <span class="title-icon"><i data-lucide="code-xml"></i></span>
+    <div><h2 id="install-title">Install on another website</h2>
+      <p x-text="publication.active ? 'Published · edits go live when you update.' : 'Publish your form to generate the installation code.'"></p>
+    </div>
+    <button type="button" class="icon-btn" aria-label="Close" @click="$refs.installDialog.close()"><i data-lucide="x"></i></button>
+  </header>
+  <div class="modal-body">
+    <label for="install-name">Form name <span>*</span>
+      <input id="install-name" x-ref="installName" x-model="name" required maxlength="120"
+             autocomplete="off" placeholder="e.g. Contact form" :disabled="publishing"
+             @input="installNotice=''; installError=false" @keydown.enter.prevent="publishSite()">
+    </label>
+    <label>Contact list (optional)
+      <select x-model="emailListId">
+        <option value="">Save responses without a list</option>
+        <template x-for="list in emailLists" :key="list.id">
+          <option :value="list.id" :disabled="list.dynamic" x-text="list.name+(list.dynamic?' · Dynamic':'')"></option>
+        </template>
+      </select>
+    </label>
+    <p x-text="hasEmailField
+      ? 'Submissions appear in Responses and capture contacts by email. Existing subscription preferences are preserved.'
+      : 'Submissions appear in Responses. Add an email field in Fields to also create contacts.'"></p>
+    <div x-show="publication.active" class="install-copy">
+      <label>Sendra address
+        <input type="url" x-model.trim="siteBase" placeholder="https://forms.example.com">
+      </label>
+      <p class="install-warning" x-show="localAddress">Local test only. For a live site, enter the public HTTPS address serving the Sendra form, not the address of the destination page.</p>
+      <p x-show="!installedUrl" role="alert">Enter a valid Sendra address.</p>
+      <div x-show="installedUrl">
+        <label>Embed code
+          <textarea x-ref="embed" rows="4" readonly :value="installCode" @focus="$el.select()"></textarea>
+        </label>
+        <p>Paste this into an HTML block on your website. You can adjust the iframe height. Updates use the same code.</p>
+        <div class="install-tools">
+          <button class="btn primary" type="button" @click="copyInstall($refs.embed)"><i data-lucide="copy"></i>Copy HTML</button>
+          <a class="btn" :href="installedUrl" target="_blank" rel="noopener noreferrer">Test form<i data-lucide="arrow-up-right"></i></a>
+        </div>
+        <label>Direct link
+          <input type="text" readonly x-ref="directLink" :value="installedUrl" @focus="$el.select()">
+        </label>
+        <div class="install-tools">
+          <button type="button" class="btn" @click="copyInstall($refs.directLink)">Copy link</button>
+          <a :href="'/s/forms/'+publication.id+'/responses'">View responses →</a>
+        </div>
+      </div>
+    </div>
+    <output role="status" :class="{'has-error':installError}" x-text="installNotice"></output>
+    <footer>
+      <button type="button" class="btn" x-show="publication.active" :disabled="publishing" @click="publishSite(true)">Unpublish</button>
+      <button type="button" class="btn primary" :disabled="publishing" @click="publishSite()"
+              x-text="publishing ? 'Saving…' : publication.active ? 'Update published form' : 'Publish form'"></button>
+    </footer>
+  </div>
+</dialog>

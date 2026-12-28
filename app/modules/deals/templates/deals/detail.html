@@ -5,7 +5,7 @@
 <header class="deal-heading">
   <div>
     <h1>{{ deal.name }}</h1>
-    <p>Created {{ deal.created_at.strftime('%b %d, %Y') }} · Updated {{ deal.updated_at.strftime('%b %d, %Y') }}</p>
+    <p>Created {{ (deal.created_at|browser_time).strftime('%b %d, %Y') }} · Updated {{ (deal.updated_at|browser_time).strftime('%b %d, %Y') }}</p>
   </div>
   <button class="btn primary" data-open="deal-editor">Edit deal</button>
 </header>
@@ -85,7 +85,7 @@
         <div>
           <div class="event-title"><b>{{ labels.get(kind, kind|title) }}</b>
             {% if person %}<a href="{{ url_for('contacts.detail',contact_id=person.id) }}">{{ person.full_name }}</a>{% endif %}
-            <time>{{ stamp.strftime('%b %d, %Y · %H:%M UTC') }}</time>
+            <time>{{ (stamp|browser_time).strftime('%b %d, %Y · %H:%M %Z') }}</time>
           </div>
           <p class="deal-text">{{ body }}</p>
         </div>

@@ -15,7 +15,7 @@ from app.modules.segments.models import Membership, Segment
 def client(tmp_path, monkeypatch):
     app = create_app(TestConfig)
     app.config["UPLOAD_FOLDER"] = str(tmp_path)
-    for task in (tasks.build_segment, tasks.refresh_segments, process_import):
+    for task in (tasks.build_segment, process_import):
         monkeypatch.setattr(task, "delay", task.run)
     with app.app_context():
         db.create_all()
@@ -56,6 +56,27 @@ def test_import_preselects_manual_segment_in_both_steps(client):
         assert "selected>" not in page.text.split('name="segment_id"', 1)[1].split("</select>", 1)[0]
 
 
+def test_new_import_does_not_resume_previous_csv(client):
+    url = "/s/contacts/import"
+    old, target = create(client, "Old list"), create(client, "New list")
+    draft = client.post(url, data={"file": (io.BytesIO(b"email\nold@example.org"), "old.csv"),
+                                   "segment_id": str(old)}).json
+    job_id = draft["url"].split("/")[-2]
+    for path in (url, f"{url}?segment_id={target}", f"{url}?segment_id={old}"):
+        page = client.get(path).text
+        assert 'data-preview=""' in page and 'data-status=""' in page
+        assert job_id not in page
+    resume = f"{url}?job_id={job_id}"
+    assert resume in client.get("/s/contacts?tab=imports").text
+    assert f'{job_id}/preview' in client.get(resume).text
+    fresh = client.post(f"{url}?segment_id={target}", data={
+        "file": (io.BytesIO(b"email\nnew@example.org"), "new.csv"), "segment_id":str(target)
+    }).json
+    assert fresh["segment_id"] == target and fresh["url"] != draft["url"]
+    assert "new@example.org" in str(fresh["samples"])
+    assert client.get(draft["url"].replace("/confirm", "/preview")).json["name"] == "old.csv"
+
+
 def test_manual_import_and_reuse(client):
     assert client.get("/s/segments").status_code == 200
     assert client.get("/s/segments/new").status_code == 200
@@ -75,6 +96,30 @@ def test_manual_import_and_reuse(client):
     assert b"November" in client.get("/s/contacts?tab=imports").data
 
 
+def test_periodic_segments_across_workspaces(client, monkeypatch):
+    config = client.application.config["CELERY"]
+    schedule = config["beat_schedule"]["refresh-dynamic-segments"]
+    assert schedule["task"] == tasks.refresh_segments.name
+    assert schedule["schedule"].minute == {0, 15, 30, 45}
+    for task in (tasks.refresh_segments, tasks.build_segment):
+        assert config["task_routes"][task.name]["queue"] == "segments"
+
+    queued = []
+    monkeypatch.setattr(tasks.build_segment, "delay", lambda key, rev: queued.append((key, rev)))
+    with client.application.app_context():
+        rules = [{"field": "country", "operator": "equals", "value": "Brazil"}]
+        first = Segment(name="Local", rules=rules, revision=1)
+        second = Segment(name="Other", workspace_id="other", rules=rules, revision=2)
+        db.session.add_all([first, second, Segment(name="Manual"),
+                            Segment(name="Busy", rules=rules, revision=1, status="Building")])
+        db.session.commit()
+        tasks.refresh_segments.run("default")
+        assert queued == []
+        tasks.refresh_segments.run()
+        tasks.refresh_segments.run()
+        assert queued == [(first.id, 2), (second.id, 3)]
+
+
 def test_dynamic_rebuild_and_membership(client):
     source = create(client, "Customers")
     upload(client, source)
@@ -87,6 +132,8 @@ def test_dynamic_rebuild_and_membership(client):
         amy = Contact.query.filter_by(first_name="Amy").one()
         amy_id = amy.id
     client.post(f"/s/segments/{source}/members", data={"remove": amy_id})
+    with client.application.app_context():
+        tasks.refresh_segments.run()
     assert b"amy@example.org" not in client.get(f"/s/segments/{key}").data
     assert client.post(f"/s/segments/{source}/delete").status_code == 302
     with client.application.app_context():
@@ -143,6 +190,8 @@ def test_company_properties_and_contact_updates(client):
         assert Membership.query.filter_by(segment_id=key).count() == 2
     client.post("/s/contacts/new", data={"email":"lee@example.org","first_name":"Lee","company_name":"Acme"})
     with client.application.app_context():
+        assert Membership.query.filter_by(segment_id=key).count() == 2
+        tasks.refresh_segments.run()
         assert Membership.query.filter_by(segment_id=key).count() == 3
 
 

@@ -1,0 +1,43 @@
+<header class="account-head">
+  <h2>{{ heading }}</h2>
+  <button class="btn primary" type="button" onclick="document.getElementById('new-account').showModal()">
+    <i data-lucide="plus"></i> Add account
+  </button>
+</header>
+<p>New emails, campaigns and drip sequences use the default sender. All accounts share
+  <a href="{{ settings_url('smtp-settings') }}">workspace SMTP</a>
+  ({{ 'configured' if config.SMTP_HOST else 'not configured' }}).
+</p>
+{% for account in rows %}
+  <div class="pref-row sender-row">
+    <span><b>{{ account.sender or account.address }}</b>
+      <small>{{ account.address }} · {{ account.daily_limit }} drip emails/day</small>
+    </span>
+    {% if account.is_default %}
+      <strong>Default</strong>
+    {% else %}
+      <form method="post" action="{{ url_for('default_email_account', key=account.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="btn">Make default</button>
+      </form>
+    {% endif %}
+  </div>
+{% else %}
+  <p>Add your first account to set the default sender.</p>
+{% endfor %}
+<dialog id="new-account" aria-labelledby="account-title">
+  <form method="post" action="{{ url_for('add_email_account') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <h2 id="account-title">Add email account</h2>
+    <label>Sender name<input name="sender" maxlength="180" required autofocus></label>
+    <label>Email address<input type="email" name="address" maxlength="320" required></label>
+    <label>Daily limit for drip sequences<input type="number" name="daily_limit" min="1" max="100000" value="100" required></label>
+    {% if rows %}
+      <label><input type="checkbox" name="default" value="yes"> Set as default</label>
+    {% endif %}
+    <footer>
+      <button class="btn" type="button" onclick="this.closest('dialog').close()">Cancel</button>
+      <button class="btn primary">Add account</button>
+    </footer>
+  </form>
+</dialog>

@@ -67,7 +67,7 @@ async function monitor(url) {
         progress(label + ' · ' + job.name, percent, job.message ||
             (job.total ? number(job.processed) + ' / ' + number(job.total) + ' processed · ' +
              number(job.added) + ' added · ' + number(job.duplicates) + ' duplicates · ' +
-             number(job.invalid) + ' invalid' : 'Counting rows…'));
+             number(job.invalid) + ' invalid · ' + number(job.blacklisted || 0) + ' avoided by blacklist' : 'Counting rows…'));
         const summary = document.querySelector('#audience-summary');
         summary.hidden = false;
         summary.textContent = 'Contact type: ' + (job.contact_type === 'keep' ? 'Keep existing' : job.contact_type) +
@@ -100,7 +100,7 @@ function mapColumns(info) {
         select.setAttribute('aria-label', 'Column ' + (i + 1) + ' ' + name);
         select.add(new Option('Ignore column', ''));
         for (const key of info.fields) {
-            const label = key.replaceAll('_', ' ').replace(/\b\w/g, letter => letter.toUpperCase());
+            const label = info.labels?.[key] || key.replaceAll('_', ' ').replace(/\b\w/g, letter => letter.toUpperCase());
             select.add(new Option(label, key));
         }
         select.value = info.suggestions[i];
@@ -154,7 +154,7 @@ async function confirmMapping(cancel) {
         const response = await fetch(mappingForm.action, {method: 'POST', body: data});
         const result = await response.json();
         if (!response.ok) return showError(result.message);
-        if (cancel) return location.reload();
+        if (cancel) return location.replace(uploadForm.action);
         monitor(result.url);
     } catch {
         showError('Could not confirm the import. Reload to check progress.');
@@ -188,4 +188,13 @@ async function resume() {
         stage(0);
     }
 }
-resume();
+if (importer.dataset.preview || importer.dataset.status) {
+    resume();
+} else {
+    window.addEventListener('pageshow', event => {
+        if (event.persisted) return location.reload();
+        fileInput.value = '';
+        pick();
+    });
+    stage(0);
+}

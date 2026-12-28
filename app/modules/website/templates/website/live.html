@@ -1,0 +1,30 @@
+{% if views %}
+<div class="wm-stats">
+  {% for label, value in [('Active visitors', totals[2]), ('Page views · 24h', totals[0]), ('Unique visitors · 24h', totals[1]), ('Known contacts · 24h', totals[3])] %}
+    <section><small>{{ label }}</small><strong>{{ '{:,}'.format(value) }}</strong></section>
+  {% endfor %}
+</div>
+<section class="wm-feed">
+  <div class="wm-head"><h2>Live activity</h2><span>Updated {{ (now|browser_time).strftime('%H:%M:%S') }}</span></div>
+  <p>Active tabs first, then recent visits. Select a page for details. Location falls back to the browser time zone.</p>
+  <div class="wm-grid wm-label"><span>Page / URL</span><span>Visitor</span><span>Location</span><span>Device</span><span>Opened</span></div>
+  {% for view, online, contact_id, first, last, email in views %}
+  {% set info = view.details %}
+  {% set geo = [info.city, info.region, info.country]|select|join(', ') %}
+  <details data-id="{{ view.id }}">
+    <summary class="wm-grid">
+      <span><b>{{ view.title or 'Untitled page' }}</b><small>{{ view.url }}</small></span>
+      <span>{% if contact_id %}<a href="{{ url_for('contacts.detail',contact_id=contact_id) }}">{{ [first,last]|select|join(' ') or email }}</a>{% else %}Anonymous · {{ view.visitor_id[:6] }}{% endif %}</span>
+      <span>{{ geo or info.timezone|replace('_',' ') or 'Unknown' }}<small>{{ info.language }}</small></span>
+      <span>{{ info.device or 'Unknown' }}<small>{{ info.browser }} · {{ info.os }}</small></span>
+      <span>{% if online %}<b class="wm-online">Active</b>{% endif %}<small>{{ (view.created_at|browser_time).strftime('%b %d, %H:%M:%S') }}</small></span>
+    </summary>
+    <dl>
+      {% for label,value in [('Page',view.url),('Referrer',info.referrer or 'Direct or unavailable'),('Source',info.source),('Medium',info.medium),('Campaign',info.campaign),('Time zone',info.timezone),('Screen',info.screen),('Last seen',(view.last_seen|browser_time).strftime('%b %d, %H:%M:%S'))] if value %}
+      <div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>
+      {% endfor %}
+    </dl>
+  </details>
+  {% endfor %}
+</section>
+{% endif %}

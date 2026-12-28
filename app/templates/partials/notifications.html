@@ -1,0 +1,12 @@
+<button class="icon-btn" type="button" id="notification-bell" popovertarget="notifications" title="Notifications" aria-label="Notifications">
+  <i data-lucide="bell"></i>
+</button>
+<aside id="notifications" popover="auto" aria-labelledby="notification-heading"
+       data-url="{{ url_for('notifications') }}" data-workspace="{{ current_workspace.id }}">
+  <div class="notice-head">
+    <h2 id="notification-heading">Notifications</h2>
+    <button type="button" id="notice-read" disabled>Mark all as read</button>
+  </div>
+  <p role="status" id="notice-status">Loading notifications…</p>
+  <div id="notice-items"></div>
+</aside>

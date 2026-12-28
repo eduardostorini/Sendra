@@ -4,7 +4,7 @@ from math import ceil
 from flask import Blueprint, abort, redirect, render_template, request
 from sqlalchemy import case, func, select
 
-from app.extensions import db
+from app.extensions import db, workspace_key
 from app.modules.contacts.models import Contact
 from app.modules.tables import apply_filters, day_value, ordering, query_link, suggestions
 
@@ -31,7 +31,7 @@ def company_members(*criteria):
         Contact.id, name.label("name"), domain.label("domain"),
         func.nullif(func.trim(Contact.industry), "").label("industry"),
         func.nullif(func.trim(Contact.country), "").label("country"), Contact.created_at,
-    ).where(Contact.workspace_id == "default", Contact.deleted_at.is_(None), *criteria).cte("businesses")
+    ).where(Contact.workspace_id == workspace_key(), Contact.deleted_at.is_(None), *criteria).cte("businesses")
     # A name without a website can join a known company only if its domain is unambiguous.
     by_name = func.coalesce(func.lower(base.c.name), base.c.id)
     first = func.min(base.c.domain).over(partition_by=by_name)

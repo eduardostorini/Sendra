@@ -12,6 +12,8 @@ from flask import render_template
 from markupsafe import Markup
 
 from .catalog import BLOCKS, THEME
+from ..contacts.custom_fields import definitions, field_directory
+from ..segments.filters import IMPORT_FIELDS
 from ..contacts.validators import normalize_email
 
 
@@ -22,7 +24,7 @@ TOKENS = ("first_name", "last_name", "email", "company_name")
 # Drafts can contain either {first_name} or the shorter {firstname}.
 TOKEN_FIELDS = {key.replace("_", ""): key for key in TOKENS}
 TOKEN_FIELDS.update({key: key for key in TOKENS})
-VARIABLE = re.compile(r"\{([a-zA-Z_]+)(?:\|([^{}\r\n]*))?\}")
+VARIABLE = re.compile(r"\{([a-zA-Z_][a-zA-Z_0-9]*)(?:\|([^{}\r\n]*))?\}")
 SAMPLE = dict(first_name="Alex", last_name="Morgan", email="alex@example.org", company_name="Acme")
 MAX_BYTES = 20 * 1024 * 1024
 MAX_FILES = 10
@@ -119,10 +121,28 @@ def clean_headers(rows):
     return result
 
 
+def campaign_fields():
+    fields, _ = field_directory()
+    return {key: label for key, label in fields.items() if key not in TOKEN_FIELDS}
+
+
+def recipient_values(contact, attributes=None, *, custom_keys=None):
+    if contact is None:
+        return {**dict.fromkeys(definitions(), ""), **SAMPLE}
+    if custom_keys is None:
+        custom_keys = definitions(contact.workspace_id)
+    attributes = attributes or {}
+    values = {key: attributes.get(key) for key in custom_keys}
+    values.update({key: value for key, value in attributes.items() if key in IMPORT_FIELDS})
+    values.update({key: getattr(contact, key) for key in TOKENS})
+    return values
+
+
 def personalize(text, values):
     def replace(match):
-        key = TOKEN_FIELDS.get(match[1].lower())
-        if not key:
+        name = match[1].lower()
+        key = TOKEN_FIELDS.get(name, name)
+        if key not in values and key not in TOKEN_FIELDS and key not in IMPORT_FIELDS:
             return match[0]
         value = values.get(key)
         if value is None or not str(value).strip():
@@ -150,7 +170,7 @@ def delivery_options(draft, contact, attributes):
     sender = draft.from_address
     name = draft.from_name
     if contact:
-        if contact.email_status in ("Bounced", "Invalid") or contact.subscription_status == "Blocked":
+        if contact.email_status in ("Bounced", "Invalid") or contact.subscription_status in ("Blocked", "Blacklisted"):
             raise ValueError("This contact is blocked or has bounced.")
         if contact.subscription_status in ("Unsubscribed", "Manually Unsubscribed") and not draft.include_unsubscribed:
             raise ValueError("This contact has unsubscribed.")
@@ -163,15 +183,15 @@ def delivery_options(draft, contact, attributes):
     return name, sender
 
 
-def message_file(draft, contact=None, attributes=None, *, user_address=None):
+def message_file(draft, contact=None, attributes=None, *, user_address=None, custom_keys=None):
     name, sender = delivery_options(draft, None if user_address else contact, attributes or {})
     if not sender or not draft.subject:
         raise ValueError("Enter a subject and a From address to export the message.")
-    values = {key: getattr(contact, key) for key in TOKENS} if contact else SAMPLE
+    values = recipient_values(contact, attributes, custom_keys=custom_keys)
     message = EmailMessage()
     message["Subject"] = clean_text(personalize(draft.subject, values), 1000)
     message["From"] = formataddr((name, sender))
-    message["To"] = normalize_email(user_address or contact.email) if contact else SAMPLE["email"]
+    message["To"] = normalize_email(user_address or (contact.email if contact else SAMPLE["email"]))
     if draft.reply_to:
         message["Reply-To"] = draft.reply_to
     if draft.bcc and not user_address:

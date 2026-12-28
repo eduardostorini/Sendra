@@ -8,19 +8,18 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import lazyload, selectinload
 from sqlalchemy.orm.exc import StaleDataError
 
-from app.extensions import db
+from app.extensions import db, workspace_key
 from app.modules.contacts.models import Contact, ContactNote, utcnow
 from app.modules.segments.models import Membership, Segment, SegmentAttributes
 from .models import Deal, DealEvent, Pipeline, Stage, deal_contacts
 
 deals_bp = Blueprint("deals", __name__, url_prefix="/s/deals", template_folder="templates")
-WORKSPACE = "default"
 CURRENCIES = ("USD", "BRL", "EUR", "GBP", "CAD", "AUD", "MXN")
 OUTCOMES = ("open", "won", "lost")
 
 
 def pipelines():
-    return Pipeline.query.filter_by(workspace_id=WORKSPACE).order_by(Pipeline.id)
+    return Pipeline.query.filter_by(workspace_id=workspace_key()).order_by(Pipeline.id)
 
 
 def get_pipeline(key, lock=False):
@@ -29,16 +28,16 @@ def get_pipeline(key, lock=False):
 
 
 def get_deal(key, lock=False):
-    query = Deal.query.join(Stage).join(Pipeline).filter(Pipeline.workspace_id == WORKSPACE, Deal.id == key)
+    query = Deal.query.join(Stage).join(Pipeline).filter(Pipeline.workspace_id == workspace_key(), Deal.id == key)
     return (query.with_for_update(of=Deal) if lock else query).first_or_404()
 
 
 def active_contacts():
-    return Contact.query.filter_by(workspace_id=WORKSPACE, deleted_at=None)
+    return Contact.query.filter_by(workspace_id=workspace_key(), deleted_at=None)
 
 
 def contact_deals(contact):
-    if contact.workspace_id != WORKSPACE or contact.deleted_at:
+    if contact.workspace_id != workspace_key() or contact.deleted_at:
         return []
     return Deal.query.join(Stage).join(Pipeline).join(deal_contacts, Deal.id == deal_contacts.c.deal_id).filter(
         Pipeline.workspace_id == contact.workspace_id, deal_contacts.c.contact_id == contact.id
@@ -71,7 +70,7 @@ def board():
             pattern = "%" + term + "%"
             query = query.filter(or_(Deal.name.ilike(pattern), Deal.owner.ilike(pattern),
                 Deal.contacts.any(db.and_(
-                    Contact.workspace_id == WORKSPACE, Contact.deleted_at.is_(None),
+                    Contact.workspace_id == workspace_key(), Contact.deleted_at.is_(None),
                     or_(Contact.email.ilike(pattern), Contact.company_name.ilike(pattern),
                         Contact.first_name.ilike(pattern), Contact.last_name.ilike(pattern))
                 ))
@@ -120,8 +119,6 @@ def save_pipeline(pipeline_id=None):
             raise ValueError("Provide a pipeline name and a supported currency.")
         if pipeline_id and request.form.get("revision", type=int) != pipeline.revision:
             raise ValueError("Pipeline changed. Refresh before editing.")
-        if pipeline_id and currency != pipeline.currency and Deal.query.join(Stage).filter(Stage.pipeline_id == pipeline_id).first():
-            raise ValueError("Currency is fixed once a pipeline has deals.")
         stages, removed = stage_rows(pipeline)
         pipeline.name, pipeline.currency = name, currency
         if pipeline_id:
@@ -180,7 +177,7 @@ def save(deal_id=None):
         abort(409, "Deal changed. Please reload before editing.")
     stage = Stage.query.filter_by(id=form.get("stage_id", type=int), pipeline_id=pipeline.id).first_or_404()
     name = form.get("name", "").strip()
-    owner = form.get("owner", "").strip()
+    owner = form.get("owner", deal.owner if deal else "").strip()
     description = form.get("description", "").strip()
     ids = set(form.getlist("contact_ids"))
     try:
@@ -269,7 +266,7 @@ def detail(deal_id):
     segments = {}
     for contact_id, name in db.session.execute(select(Membership.contact_id, Segment.name).join(
         Segment, Membership.segment_id == Segment.id
-    ).where(Membership.contact_id.in_(people), Segment.workspace_id == WORKSPACE).order_by(Segment.name)):
+    ).where(Membership.contact_id.in_(people), Segment.workspace_id == workspace_key()).order_by(Segment.name)):
         segments.setdefault(contact_id, []).append(name)
     return render_deals("detail.html", deal=deal, pipeline=deal.stage.pipeline, people=people.values(),
                         history=history, extra=extra, segments=segments, contact_fields=Contact.__table__.columns)

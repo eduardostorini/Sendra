@@ -22,7 +22,7 @@
   <header>
     <div>
       <h2>{{ status or 'All email addresses' }} · {{ '{:,}'.format(matches) }}</h2>
-      <p>Updated {{ now.strftime('%H:%M:%S UTC') }} · Refreshes every 3 seconds</p>
+      <p>Updated {{ (now|browser_time).strftime('%H:%M:%S %Z') }} · Refreshes every 3 seconds</p>
     </div>
     <form method="get" id="check-filters">
       <div class="status-picker">
@@ -42,7 +42,7 @@
   </header>
   <div class="check-table">
     <table>
-      <thead><tr><th>Contact / Email</th><th>Status</th><th>Validation details</th><th>Last check (UTC)</th></tr></thead>
+      <thead><tr><th>Contact / Email</th><th>Status</th><th>Validation details</th><th>Last check ({{ browser_timezone().key }})</th></tr></thead>
       <tbody>
       {% for row in rows %}
         <tr>
@@ -60,7 +60,7 @@
             {% elif row.status == 'Unverified' %}Awaiting a validation request
             {% else %}Status from contact record{% endif %}
           </td>
-          <td>{{ row.created_at.strftime('%b %d, %Y · %H:%M:%S') if row.created_at else '—' }}</td>
+          <td>{{ (row.created_at|browser_time).strftime('%b %d, %Y · %H:%M:%S') if row.created_at else '—' }}</td>
         </tr>
       {% else %}
         <tr><td colspan="4">No matching emails.</td></tr>

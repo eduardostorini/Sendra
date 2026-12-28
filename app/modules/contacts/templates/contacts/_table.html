@@ -1,22 +1,33 @@
-{% if contacts %}<form action="{{ url_for('contacts.bulk') }}" method="post" x-data="{selected:[]}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+{% if contacts %}<form action="{{ url_for('contacts.bulk') }}" method="post" data-contact-selection><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 {% if segment %}
   <input type="hidden" name="segment_id" value="{{ segment.id }}">
   {% set members_url = url_for('segments.membership', segment_id=segment.id) %}
 {% endif %}
-<div class="bulk-bar" x-show="selected.length" x-transition style="display:none"><b><span x-text="selected.length"></span> selected</b><button name="action" value="favorite"><i data-lucide="star"></i>Add to favorites</button><button name="action" value="unsubscribe"><i data-lucide="mail-x"></i>Unsubscribe</button>{% if segment %}
+<div class="contact-bulk-actions" hidden role="group" aria-label="Selected contact actions">
+  <b aria-live="polite"><span data-selection-count></span> selected</b>
+  <button type="submit" name="action" value="favorite"><i data-lucide="star"></i>Add to favorites</button>
+  <button type="submit" name="action" value="unsubscribe"><i data-lucide="mail-x"></i>Unsubscribe</button>
+  {% if segment %}
   {% if not segment.dynamic %}
     <button formaction="{{ members_url }}" name="action" value="remove" onclick="return confirm('Remove selected contacts from this segment? Contact records will be kept.')">Remove from segment</button>
   {% endif %}
-{% else %}<button name="action" value="delete" onclick="return confirm('Move selected contacts to trash?')"><i data-lucide="trash-2"></i>Move to trash</button>{% endif %}</div><div class="table-scroll"><table><thead><tr><th><input type="checkbox" @change="selected=$event.target.checked?[{% for c in contacts %}'{{ c.id }}',{% endfor %}]:[]"></th><th></th>
-{% from 'partials/directory.html' import headers %}
+  {% else %}
+    <button type="submit" name="action" value="delete" onclick="return confirm('Move selected contacts to trash?')"><i data-lucide="trash-2"></i>Move to trash</button>
+  {% endif %}
+</div>
+<div class="table-scroll"><table><thead><tr><th><input type="checkbox" data-select-page aria-label="Select all contacts on this page"></th><th></th>
+{% from 'partials/directory.html' import headers, location %}
 {{ headers([('first_name','Contact'),('points','Score Point'),('email','Email'),('email_status','Email status'),('company_name','Company'),('job_title','Job title'),
             ('location','Location'),('lifecycle_status','Lifecycle status'),('created_at','Created')], 'created_at',link) }}
-<th></th></tr></thead><tbody>{% for c in contacts %}<tr><td><input type="checkbox" name="contact_ids" value="{{ c.id }}" x-model="selected"></td><td><button class="star-btn {{ 'active' if c.favorite }}" formaction="{{ url_for('contacts.favorite',contact_id=c.id) }}" formmethod="post"><i data-lucide="star"></i></button></td><td><a class="contact-cell profile-link" title="View contact" href="{{ url_for('contacts.detail',contact_id=c.id) }}"><span class="avatar contact-avatar">{{ c.initials }}</span><b>{{ c.full_name or c.email }}</b></a></td>
+<th></th></tr></thead><tbody>{% for c in contacts %}<tr><td><input type="checkbox" name="contact_ids" value="{{ c.id }}" aria-label="Select {{ c.full_name or c.email }}"></td><td><button class="star-btn {{ 'active' if c.favorite }}" formaction="{{ url_for('contacts.favorite',contact_id=c.id) }}" formmethod="post"><i data-lucide="star"></i></button></td><td><a class="contact-cell profile-link" title="View contact" href="{{ url_for('contacts.detail',contact_id=c.id) }}"><span class="avatar contact-avatar">{{ c.initials }}</span><b>{{ c.full_name or c.email }}</b></a></td>
 <td><a class="contact-score" href="{{ url_for('contacts.detail',contact_id=c.id,_anchor='contact-points') }}" title="View or edit score">{{ (c.point_total or 0)|point_value }}</a></td>
 <td><div class="copy-cell"><span>{{ c.email }}</span><button type="button" onclick="copyText('{{ c.email }}')"><i data-lucide="copy"></i></button></div></td>
 <td>
   {% set status = c.email_status or 'Unknown' %}
   <span class="status delivery-badge" data-status="{{ status|lower }}">{{ status }}</span>
+  {% if c.subscription_status == 'Blacklisted' and c.lifecycle_status != 'Blacklisted' %}
+    <span class="status status-blacklisted">Blacklisted</span>
+  {% endif %}
 </td>
 <td>
   {% set domain = c.business_domain %}
@@ -26,7 +37,7 @@
       {% if c.company_name and domain %}<small>{{ domain }}</small>{% endif %}
     </span>
   </div>
-</td><td>{{ c.job_title or '—' }}</td><td>{{ [c.city,c.country]|select|join(', ') or '—' }}</td><td><span class="status status-{{ c.lifecycle_status|lower|replace(' ','-') }}">{{ c.lifecycle_status }}</span></td><td><span title="{{ c.created_at }}">{{ c.created_at.strftime('%b %d, %Y') }}</span></td><td><div class="row-actions" x-data="{open:false}" @click.outside="open=false"><button type="button" class="icon-btn" @click="open=!open"><i data-lucide="more-horizontal"></i></button><div class="action-menu" x-show="open" style="display:none"><a href="{{ url_for('contacts.detail',contact_id=c.id) }}">View contact</a><a href="{{ url_for('contacts.edit',contact_id=c.id) }}">Edit contact</a>{% if segment %}
+</td><td>{{ c.job_title or '—' }}</td><td>{{ location(c.country, c.city) }}</td><td><span class="status status-{{ c.lifecycle_status|lower|replace(' ','-') }}">{{ c.lifecycle_status }}</span></td><td><span title="{{ c.created_at }}">{{ (c.created_at|browser_time).strftime('%b %d, %Y') }}</span></td><td><div class="row-actions" x-data="{open:false}" @click.outside="open=false"><button type="button" class="icon-btn" @click="open=!open"><i data-lucide="more-horizontal"></i></button><div class="action-menu" x-show="open" style="display:none"><a href="{{ url_for('contacts.detail',contact_id=c.id) }}">View contact</a><a href="{{ url_for('contacts.edit',contact_id=c.id) }}">Edit contact</a>{% if segment %}
   {% if not segment.dynamic %}
     <button formaction="{{ members_url }}" name="remove" value="{{ c.id }}" onclick="return confirm('Remove this contact from the segment?')">Remove from segment</button>
   {% endif %}
@@ -38,4 +49,6 @@
     <a class="btn primary" href="{{ url_for('contacts.import_contacts', segment_id=segment.id) }}">Import contacts</a>
   {% endif %}
 </div>
+{% elif request.args.get('segment_id') %}
+<div class="empty-state"><h2>No matching contacts</h2><a class="btn compact" href="{{ link(segment_id=none) }}">Show all segments</a></div>
 {% else %}<div class="empty-state"><div class="empty-illustration"><i data-lucide="users-round"></i><span>+</span></div><h2>Your contacts will appear here</h2><p>Start building your audience by adding your first contact or importing an existing contact list.</p><div><a class="btn primary" href="{{ url_for('contacts.create') }}"><i data-lucide="plus"></i>Add Contact</a><a class="btn" href="{{ url_for('contacts.import_contacts') }}"><i data-lucide="upload"></i>Import Contacts</a></div></div>{% endif %}<script>if(window.lucide) lucide.createIcons()</script>

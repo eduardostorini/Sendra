@@ -1,0 +1,20 @@
+<details class="workspace-picker" @click.outside="$el.open=false" @keydown.escape="$el.open=false">
+  <summary class="workspace-select" aria-label="Switch workspace" title="{{ current_workspace.name }}">
+    <span class="workspace-icon">{{ current_workspace.name[:1] }}</span>
+    <span class="nav-label"><b>{{ current_workspace.name }}</b><small>Switch workspace</small></span>
+    <i data-lucide="chevrons-up-down"></i>
+  </summary>
+  <div class="workspace-options">
+    <form method="post" action="{{ url_for('switch_workspace') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="section" value="{{ section|default('') }}">
+      <div id="workspace-choices">
+        {% for row in workspaces %}
+          <button type="submit" name="workspace_id" value="{{ row.id }}"
+                  {% if row.id==current_workspace.id %}aria-current="true" disabled{% endif %}>{{ row.name }}</button>
+        {% endfor %}
+      </div>
+    </form>
+    <a href="{{ settings_url('workspaces') }}">Manage workspaces</a>
+  </div>
+</details>

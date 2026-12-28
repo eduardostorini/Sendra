@@ -1,8 +1,10 @@
+from datetime import timedelta
+
 from flask import Blueprint, flash, make_response, redirect, render_template, request, url_for
 from kombu.exceptions import OperationalError
 from sqlalchemy import case, func, select
 
-from app.extensions import db
+from app.extensions import db, workspace_key
 from .email_validation import CHECK_TIMEOUT, QUEUE_TIMEOUT
 from .models import Contact, ContactActivity, utcnow
 from .tasks import validate_email_batch
@@ -17,7 +19,7 @@ STATES = ("Queued", "Checking", "Valid", "Bounced", "Inconclusive", "Unverified"
 PAGE_SIZE = 25
 
 
-def current_checks(now):
+def current_checks(now, workspace_id=None):
     # Rechecks replace the previous result in the monitor, as on the contact profile.
     activity = ContactActivity
     latest = select(func.max(activity.id).label("event_id")).where(
@@ -35,7 +37,7 @@ def current_checks(now):
         activity.created_at, state.label("state"), activity.metadata_json["reason"].as_string().label("reason")
     ).select_from(Contact).outerjoin(
         latest.join(activity, latest.c.event_id == activity.id), Contact.id == activity.contact_id
-    ).where(Contact.workspace_id == "default", Contact.deleted_at.is_(None)).subquery()
+    ).where(Contact.workspace_id == (workspace_id or workspace_key()), Contact.deleted_at.is_(None)).subquery()
 
 
 def filtered_checks(checks, status, term):
@@ -45,6 +47,61 @@ def filtered_checks(checks, status, term):
     if term:
         rows = rows.where(checks.email.icontains(term, autoescape=True))
     return rows
+
+
+def queue_checks(ids, eligible, maximum):
+    """Recheck locked contacts, then publish the committed events in small batches."""
+    events = []
+    for offset in range(0, len(ids), DB_BATCH_SIZE):
+        group = select(eligible.c.id, eligible.c.email).where(
+            eligible.c.id.in_(ids[offset:offset + DB_BATCH_SIZE]))
+        records = [dict(contact_id=row.id, type="email_validation", source="Sendra Worker",
+                        description="Email validation queued", metadata_json={"state": "Queued", "email": row.email})
+                   for row in db.session.execute(group)]
+        if len(events) + len(records) > maximum:
+            db.session.rollback()
+            return None
+        if records:
+            insert = db.insert(ContactActivity).returning(ContactActivity.id)
+            events.extend(db.session.scalars(insert, records).all())
+    db.session.commit()
+    for offset in range(0, len(events), BATCH_SIZE):
+        try:
+            validate_email_batch.apply_async(args=(events[offset:offset + BATCH_SIZE],), retry=False)
+        except OperationalError:
+            for index in range(offset, len(events), 1000):
+                db.session.execute(db.update(ContactActivity).where(
+                    ContactActivity.id.in_(events[index:index + 1000]),
+                    ContactActivity.metadata_json["state"].as_string() == "Queued"
+                ).values(metadata_json={"state": "Inconclusive", "reason": "Queue unavailable. Please retry."},
+                         description="Email validation could not be queued."))
+            db.session.commit()
+            return offset, False
+    return len(events), True
+
+
+def automatic_checks(key, now):
+    checks = current_checks(now, key).c
+    # The monitor also classifies expired Queued and Checking jobs as inconclusive.
+    retry = db.and_(checks.status == "Inconclusive", db.or_(
+        checks.state.in_(BUSY), checks.created_at.is_(None),
+        checks.created_at <= now - timedelta(hours=24)))
+    return select(checks.id, checks.email).where(
+        db.or_(checks.status == "Unverified", retry)).subquery()
+
+
+def schedule_checks(key):
+    scope = automatic_checks(key, utcnow())
+    locked = (select(Contact.id).join(scope, Contact.id == scope.c.id).order_by(Contact.created_at, Contact.id)
+              .limit(500).with_for_update(of=Contact, skip_locked=True))
+    ids = db.session.scalars(locked).all()
+    if not ids:
+        db.session.rollback()
+        return 0
+    submitted, available = queue_checks(ids, automatic_checks(key, utcnow()), len(ids))
+    if not available:
+        raise OperationalError("Could not queue automatic email checks.")
+    return submitted
 
 
 @monitor_bp.post("/start")
@@ -66,34 +123,13 @@ def start():
     checks = current_checks(utcnow()).c
     eligible = filtered_checks(checks, status, term).where(checks.status.not_in(BUSY))
     maximum = request.form.get("count", 0, type=int)
-    events = []
-    for offset in range(0, len(ids), DB_BATCH_SIZE):
-        group = eligible.where(checks.id.in_(ids[offset:offset + DB_BATCH_SIZE]))
-        records = [dict(contact_id=row.id, type="email_validation", source="Sendra Worker",
-                        description="Email validation queued", metadata_json={"state": "Queued", "email": row.email})
-                   for row in db.session.execute(group)]
-        if len(events) + len(records) > maximum:
-            db.session.rollback()
-            flash("More emails now match this filter. Review the new count and try again.", "error")
-            return redirect(target, 303)
-        if records:
-            insert = db.insert(ContactActivity).returning(ContactActivity.id)
-            events.extend(db.session.scalars(insert, records).all())
-    db.session.commit()
-    for offset in range(0, len(events), BATCH_SIZE):
-        try:
-            validate_email_batch.apply_async(args=(events[offset:offset + BATCH_SIZE],), retry=False)
-        except OperationalError:
-            for index in range(offset, len(events), 1000):
-                db.session.execute(db.update(ContactActivity).where(
-                    ContactActivity.id.in_(events[index:index + 1000]),
-                    ContactActivity.metadata_json["state"].as_string() == "Queued"
-                ).values(metadata_json={"state": "Inconclusive", "reason": "Queue unavailable. Please retry."},
-                         description="Email validation could not be queued."))
-            db.session.commit()
-            flash(f"Queue unavailable. {offset:,} submitted. Retry the remaining emails.", "error")
-            return redirect(target, 303)
-    flash(f"Queued {len(events):,} email checks.", "success")
+    result = queue_checks(ids, eligible.subquery(), maximum)
+    if result is None:
+        flash("More emails now match this filter. Review the new count and try again.", "error")
+    elif not result[1]:
+        flash(f"Queue unavailable. {result[0]:,} submitted. Retry the remaining emails.", "error")
+    else:
+        flash(f"Queued {result[0]:,} email checks.", "success")
     return redirect(target, 303)
 
 

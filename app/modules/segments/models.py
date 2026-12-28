@@ -1,11 +1,11 @@
-from app.extensions import db
+from app.extensions import db, workspace_key
 from app.modules.contacts.models import utcnow
 
 
 class Segment(db.Model):
     __tablename__ = "segments"
     id = db.Column(db.Integer, primary_key=True)
-    workspace_id = db.Column(db.String(36), nullable=False, default="default", index=True)
+    workspace_id = db.Column(db.String(36), nullable=False, default=workspace_key, index=True)
     name = db.Column(db.String(120), nullable=False)
     description = db.Column(db.String(500), nullable=False, default="")
     rules = db.Column(db.JSON, nullable=False, default=list)

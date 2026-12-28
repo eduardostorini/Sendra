@@ -1,0 +1,28 @@
+<nav class="pref-nav" aria-label="Settings pages" x-data="{term:''}">
+  <label class="pref-filter">
+    <i data-lucide="search"></i>
+    <input type="search" x-model="term" placeholder="Find a setting" aria-label="Find a setting">
+  </label>
+  <div class="pref-list" x-init="$nextTick(() => {
+    const current = $el.querySelector('[aria-current=page]');
+    if (!current) return;
+    const list = $el.getBoundingClientRect();
+    const link = current.getBoundingClientRect();
+    if (link.bottom > list.bottom) $el.scrollTop += link.top - list.top - $el.clientHeight/2;
+    if (link.right > list.right) $el.scrollLeft += link.left - list.left - 8;
+  })">
+    {% for category, choices in settings_groups.items() %}
+    <section x-show="!term.trim() || Array.from($el.querySelectorAll('a')).some(link=>link.dataset.search.includes(term.trim().toLowerCase()))">
+      <h3>{{ category }}</h3>
+      {% for key,label,symbol in choices %}
+        <a href="{{ settings_url(key) }}" data-search="{{ (category+' '+label)|lower }}"
+           x-show="$el.dataset.search.includes(term.trim().toLowerCase())"
+           {% if section==key %}aria-current="page"{% endif %}>
+          <i data-lucide="{{ symbol }}"></i>{{ label }}
+        </a>
+      {% endfor %}
+    </section>
+    {% endfor %}
+    <p x-show="term && !Array.from($el.parentNode.querySelectorAll('a')).some(link=>link.dataset.search.includes(term.trim().toLowerCase()))" x-cloak>No matching settings</p>
+  </div>
+</nav>

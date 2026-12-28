@@ -111,14 +111,14 @@
     </header>
     <div class="pt-scroll">
       <table>
-        <thead><tr><th>Time (UTC)</th><th>Contact</th>
+        <thead><tr><th>Time ({{ browser_timezone().key }})</th><th>Contact</th>
           {% if tab=='history' %}<th>Activity</th><th>Change</th><th>Total</th>
           {% else %}<th>Trigger</th><th>Status</th><th>Details</th>{% endif %}</tr></thead>
         <tbody>
           {% for record in history[:50] %}
             {% set row = record[0] %}
             <tr>
-              <td>{{ row.created_at.strftime('%b %d, %Y · %H:%M') }}</td>
+              <td>{{ (row.created_at|browser_time).strftime('%b %d, %Y · %H:%M') }}</td>
               <td><a href="{{ url_for('contacts.detail',contact_id=row.contact_id) }}">{{ record[1] }}</a></td>
               {% if tab=='history' %}
                 <td>{{ record[2] }}</td>

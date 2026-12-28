@@ -1,0 +1,24 @@
+#notification-bell {position:relative}
+#notifications {
+    position:fixed; inset:56px 88px auto auto; margin:0; padding:0;
+    width:min(390px,calc(100vw - 24px)); max-height:calc(100dvh - 80px);
+    background:var(--card); color:var(--text); border:1px solid var(--border);
+    box-shadow:0 16px 56px #11182724; border-radius:14px; overflow:auto; overscroll-behavior:contain
+}
+#notifications .notice-head {
+    position:sticky;top:0;display:flex;align-items:center;justify-content:space-between;
+    padding:17px 18px;gap:8px;background:var(--card);border-bottom:1px solid var(--border)
+}
+#notification-heading {margin:0;font-size:16px;letter-spacing:-.4px}
+#notice-read {border:none;background:none;color:var(--orange);font:inherit;font-size:12px;font-weight:600;padding:5px 0}
+#notice-read:disabled {color:var(--muted);cursor:default}
+#notice-status {padding:24px 16px;text-align:center;font-size:13px;color:var(--muted);margin:0}
+#notice-items a {display:grid;grid-template-columns:8px 1fr;column-gap:10px;row-gap:5px;padding:15px 18px;font-size:13px;line-height:1.45;overflow-wrap:anywhere}
+#notice-items a+a {border-top:1px solid var(--border)}
+#notice-items a:hover,#notice-items a:focus-visible {background:var(--bg)}
+#notice-items a>* {grid-column:2;min-width:0}
+#notice-items a.unread::before {content:'';grid-area:1/1;width:7px;height:7px;border-radius:50%;margin-top:6px;background:var(--orange)}
+#notice-items a.failed b {color:#dc4938}
+#notice-items span,#notice-items time {font-size:12px;color:var(--muted)}
+#notice-items time {font-size:11px}
+@media(max-width:620px) {#notifications {right:12px;top:62px}}

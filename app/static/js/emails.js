@@ -96,6 +96,21 @@
             if (field.name === 'preheader') schedule();
         };
     }
+    const senderAccount = $('#sender-account');
+    if (senderAccount) {
+        const name = $('#email-from_name');
+        const address = $('#email-from_address');
+        senderAccount.onchange = () => {
+            if (!senderAccount.value) return;
+            name.value = senderAccount.selectedOptions[0].dataset.sender;
+            address.value = senderAccount.value;
+            Object.assign(message, {from_name:name.value, from_address:address.value});
+            changed();
+        };
+        for (const field of [name, address]) {
+            field.addEventListener('input', () => { senderAccount.value = ''; });
+        }
+    }
     function tab(name) {
         for (const pane of all('.mail-pane')) pane.hidden = pane.id !== name;
         for (const button of all('[data-tab]')) {
@@ -302,9 +317,10 @@
         fallback.value = field.value.slice(start,end).replace(/[\r\n]+/g,' ');
         insert.textContent = 'Insert variable';
         // Reopen a token under the cursor to edit its fallback in place.
-        for (const match of field.value.matchAll(/\{([a-z_]+)(?:\|([^{}\r\n]*))?\}/gi)) {
+        for (const match of field.value.matchAll(/\{([a-z_][a-z_0-9]*)(?:\|([^{}\r\n]*))?\}/gi)) {
             const next = match.index + match[0].length;
-            const key = match[1].replaceAll('_','').toLowerCase();
+            const name = match[1].toLowerCase();
+            const key = [...variable.options].some(option => option.value === name) ? name : name.replaceAll('_','');
             if (start < match.index || end > next) continue;
             if (![...variable.options].some(option => option.value === key)) continue;
             start = match.index;
@@ -526,9 +542,126 @@
         }
     }
     $('#save').onclick = save;
+    if ($('#send-test')) {
+        const modal = $('#campaign-test');
+        const address = $('#test-address');
+        const status = $('#test-status');
+        const confirm = $('#confirm-test');
+        const close = $('#close-test');
+        $('#send-test').onclick = async () => {
+            if (saving || confirm.disabled) return;
+            if ((dirty || !message.revision) && (!await save() || dirty)) return;
+            status.textContent = '';
+            close.textContent = 'Cancel';
+            modal.showModal();
+        };
+        close.onclick = () => modal.close();
+        modal.oncancel = event => {
+            if (address.disabled) event.preventDefault();
+        };
+        $('#test-form').onsubmit = async event => {
+            event.preventDefault();
+            if (confirm.disabled) return;
+            const body = new FormData();
+            body.set('email', address.value);
+            body.set('revision', message.revision);
+            address.disabled = close.disabled = confirm.disabled = true;
+            status.classList.remove('error');
+            status.textContent = 'Sending…';
+            try {
+                const result = await send(root.dataset.save.replace(/\/save$/, '/send-test'), body);
+                status.textContent = 'Test email sent to ' + result.sent + '.';
+                close.textContent = 'Close';
+            } catch (err) {
+                status.classList.add('error');
+                status.textContent = err.message;
+            } finally {
+                address.disabled = close.disabled = confirm.disabled = false;
+            }
+        };
+    }
+    if ($('#send-list')) {
+        const modal = $('#campaign-send');
+        const list = $('#campaign-list');
+        const confirm = $('#confirm-send');
+        const count = $('#campaign-count');
+        const problem = $('#campaign-problem');
+        let confirmation;
+        let requestId = 0;
+        let sending = false;
+
+        function listRequest() {
+            const body = new FormData();
+            body.set('segment',list.value);
+            body.set('revision',message.revision);
+            if (confirmation) body.set('confirmation',confirmation);
+            return send(root.dataset.save.replace(/\/save$/, '/send-list'),body);
+        }
+
+        $('#send-list').onclick = async () => {
+            if (saving || sending) return;
+            if (dirty || !message.revision) {
+                if (!await save() || dirty) return;
+            }
+            $('#campaign-subject').textContent = message.subject || '(No subject)';
+            modal.showModal();
+            list.onchange();
+        };
+        list.onchange = async () => {
+            const id = ++requestId;
+            confirmation = '';
+            confirm.disabled = true;
+            confirm.textContent = 'Send campaign';
+            problem.textContent = '';
+            count.textContent = '';
+            if (!list.value) return;
+            count.textContent = 'Counting recipients…';
+            try {
+                const data = await listRequest();
+                if (id !== requestId) return;
+                count.textContent = data.count + ' eligible contacts · Already queued or sent contacts excluded.';
+                if (message.bcc) count.textContent += ' Bcc on every email: ' + message.bcc;
+                if (message.include_unsubscribed) count.textContent += ' Unsubscribed contacts included.';
+                problem.textContent = data.problem;
+                confirmation = data.confirmation;
+                confirm.disabled = !!data.problem || !data.count;
+                confirm.textContent = 'Send to ' + data.count;
+            } catch (err) {
+                if (id !== requestId) return;
+                count.textContent = '';
+                problem.textContent = err.message;
+            }
+        };
+        $('#cancel-send').onclick = () => modal.close();
+        modal.oncancel = event => { if (sending) event.preventDefault(); };
+        confirm.onclick = async () => {
+            if (!confirmation || sending) return;
+            if (dirty || saving) {
+                problem.textContent = 'Reopen Send to list to review the updated campaign.';
+                confirm.disabled = true;
+                return;
+            }
+            sending = true;
+            confirm.disabled = list.disabled = $('#cancel-send').disabled = true;
+            try {
+                const result = await listRequest();
+                state.textContent = result.queued + ' queued';
+                modal.close();
+            } catch (err) {
+                problem.textContent = err.message;
+                count.textContent = '';
+                list.value = '';
+            } finally {
+                sending = false;
+                list.disabled = $('#cancel-send').disabled = false;
+                confirmation = '';
+            }
+        };
+    }
     document.addEventListener('keydown', event => {
         if ((event.ctrlKey || event.metaKey) && event.key === 's') {
             event.preventDefault();
+            if ($('#campaign-send')?.open || $('#campaign-test')?.open) return;
             save();
         }
     });

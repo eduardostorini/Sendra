@@ -25,7 +25,7 @@
   <form class="deal-line" method="get">
     <input type="hidden" name="pipeline" value="{{ pipeline.id }}">
     <label class="deal-search"><i data-lucide="search"></i>
-      <input type="search" name="q" value="{{ term }}" aria-label="Search deals" placeholder="Search deals, contacts or owner…">
+      <input type="search" name="q" value="{{ term }}" aria-label="Search deals" placeholder="Search deals or contacts…">
     </label>
     <button class="btn compact">Search</button>
     {% if term %}<a href="{{ url_for('deals.board',pipeline=pipeline.id) }}" class="btn compact">Clear</a>{% endif %}
@@ -68,7 +68,6 @@
               </div>
               {% if item.close_date %}<time datetime="{{ item.close_date }}" title="Close date">{{ item.close_date.strftime('%b %d, %Y') }}</time>{% endif %}
             </footer>
-            {% if item.owner %}<small>Owner · {{ item.owner }}</small>{% endif %}
           </article>
         {% endfor %}
       </div>

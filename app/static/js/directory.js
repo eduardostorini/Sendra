@@ -4,6 +4,29 @@
     const toggle = form.querySelector('[aria-controls="column-panel"]');
     const feedback = form.querySelector('.directory-feedback');
     const results = document.querySelector('[data-results]');
+
+    function updateSelection(togglePage = false) {
+        const selection = results.querySelector('[data-contact-selection]');
+        if (!selection) return;
+        const selectPage = selection.querySelector('[data-select-page]');
+        const boxes = selection.querySelectorAll('input[name="contact_ids"]');
+        let count = 0;
+        for (const box of boxes) {
+            if (togglePage) box.checked = selectPage.checked;
+            if (box.checked) count++;
+        }
+        selectPage.checked = count > 0 && count === boxes.length;
+        selectPage.indeterminate = count > 0 && count < boxes.length;
+        selection.querySelector('[data-selection-count]').textContent = count || '';
+        selection.querySelector('.contact-bulk-actions').hidden = count === 0;
+    }
+
+    results.addEventListener('change', event => {
+        if (event.target.matches('[data-select-page], input[name="contact_ids"]')) {
+            updateSelection(event.target.matches('[data-select-page]'));
+        }
+    });
+    window.addEventListener('pageshow', () => updateSelection());
     const inputs = Array.from(panel.querySelectorAll('input'));
     const quick = Array.from(results.querySelectorAll('[data-column]'));
     const options = document.createElement('div');
@@ -136,6 +159,7 @@
             } else {
                 results.replaceChildren(...next.childNodes);
             }
+            updateSelection();
             panel.querySelector('a').href = doc.querySelector('#column-panel a').href;
             window.lucide?.createIcons();
             history.replaceState(null, '', url);

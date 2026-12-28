@@ -1,3 +1,4 @@
+from threading import Barrier, Event, Lock
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -144,6 +145,111 @@ def test_bulk_monitor_uses_filters_across_pages_and_skips_busy(profile, monkeypa
         assert Contact.query.filter_by(email_status="Valid").count() == 53
         assert Contact.query.filter_by(email="outside@example.net").one().email_status == "Unverified"
     assert "Mail route available" in client.get(monitor + "?status=Valid").text
+
+
+def test_parallel_batch_refills_slots_and_retries_only_timeouts(profile, monkeypatch):
+    from celery.exceptions import Retry
+    from flask import has_app_context
+    from app.modules.contacts.models import ContactActivity
+
+    client, _, _ = profile
+    client.application.config["EMAIL_CHECK_THREADS"] = 3
+    gate = Barrier(3, timeout=5)
+    resumed = Event()
+    lock = Lock()
+    active = peak = 0
+    calls = []
+
+    def lookup(address):
+        nonlocal active, peak
+        assert not has_app_context()
+        with lock:
+            active += 1
+            peak = max(peak, active)
+            calls.append(address)
+        try:
+            index = int(address.split("@")[0])
+            if index < 3:
+                gate.wait()
+            if index == 0:
+                assert resumed.wait(5)
+            if index == 3:
+                resumed.set()
+            if index == 2:
+                raise dns.exception.Timeout()
+            return "Valid", "OK"
+        finally:
+            with lock:
+                active -= 1
+
+    task = tasks.validate_email_batch
+    retry = Mock(return_value=Retry())
+    monkeypatch.setattr(task, "retry", retry)
+    monkeypatch.setattr(tasks, "check_route", lookup)
+    with client.application.app_context():
+        ids = []
+        for i in range(7):
+            c = Contact(email=f"{i}@example.org")
+            db.session.add(c)
+            db.session.flush()
+            event = ContactActivity(contact_id=c.id, type="email_validation", description="Queued",
+                                    metadata_json={"state":"Queued", "email":c.email})
+            db.session.add(event)
+            db.session.flush()
+            ids.append(event.id)
+        db.session.commit()
+        with pytest.raises(Retry):
+            task.run(ids + [ids[1]])
+        assert peak == 3 and len(calls) == 7 and resumed.is_set()
+        assert retry.call_args.kwargs["args"] == ([ids[2]],)
+        assert Contact.query.filter_by(email_status="Valid").count() == 6
+        assert db.session.get(ContactActivity, ids[2]).metadata_json["state"] == "Queued"
+        monkeypatch.setattr(tasks, "check_route", lambda _: ("Valid", "OK"))
+        task.run([ids[2]])
+        assert Contact.query.filter_by(email_status="Valid").count() == 7
+
+
+def test_periodic_email_validation_only_queues_due_contacts(profile, monkeypatch):
+    from datetime import timedelta
+    from app.modules.contacts.models import ContactActivity, utcnow
+
+    client, _, _ = profile
+    queued = Mock()
+    monkeypatch.setattr(tasks.validate_email_batch, "apply_async", queued)
+    with client.application.app_context():
+        schedule = client.application.config["CELERY"]["beat_schedule"]["validate-unverified-emails"]
+        assert schedule["task"] == tasks.schedule_email_validation.name and schedule["schedule"] == 300
+        assert schedule["options"] == {"expires": 300, "queue": "validation"}
+        db.session.add_all([
+            Contact(email="outside@example.org", workspace_id="other"),
+            Contact(email="done@example.org", email_status="Valid"),
+            Contact(email="bounced@example.org", email_status="Bounced"),
+            Contact(email="deleted@example.org", deleted_at=utcnow()),
+        ])
+        for name, state, age in [("queued", "Queued", 1), ("busy", "Checking", 1),
+                                 ("retry", "Inconclusive", 1500), ("recent", "Inconclusive", 10),
+                                 ("expired", "Checking", 5)]:
+            contact = Contact(email=name + "@example.org")
+            db.session.add(contact)
+            db.session.flush()
+            db.session.add(ContactActivity(contact_id=contact.id, type="email_validation",
+                description=state, created_at=utcnow() - timedelta(minutes=age),
+                metadata_json={"state": state, "email": contact.email}))
+        db.session.commit()
+        assert tasks.schedule_email_validation.run() == 4
+        ids = [key for call in queued.call_args_list for key in call.kwargs["args"][0]]
+        assert {db.session.get(ContactActivity, key).metadata_json["email"] for key in ids} == {
+            "test@example.org", "outside@example.org", "retry@example.org", "expired@example.org"}
+        assert tasks.schedule_email_validation.run() == 0
+        assert queued.call_count == 2
+
+
+def test_validation_tasks_use_dedicated_queue(profile):
+    client, _, _ = profile
+    routes = client.application.config["CELERY"]["task_routes"]
+    assert routes[tasks.validate_contact_email.name] == {"queue": "validation"}
+    assert routes[tasks.validate_email_batch.name] == {"queue": "validation"}
+    assert routes[tasks.schedule_email_validation.name] == {"queue": "validation"}
 
 
 def test_bulk_monitor_handles_unavailable_queue(profile, monkeypatch):

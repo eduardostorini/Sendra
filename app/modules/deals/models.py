@@ -1,11 +1,11 @@
-from app.extensions import db
+from app.extensions import db, workspace_key
 from app.modules.contacts.models import utcnow
 
 
 class Pipeline(db.Model):
     __tablename__ = "deal_pipelines"
     id = db.Column(db.Integer, primary_key=True)
-    workspace_id = db.Column(db.String(36), nullable=False, default="default", index=True)
+    workspace_id = db.Column(db.String(36), nullable=False, default=workspace_key, index=True)
     name = db.Column(db.String(100), nullable=False)
     currency = db.Column(db.String(3), nullable=False, default="USD")
     revision = db.Column(db.Integer, nullable=False, default=1)

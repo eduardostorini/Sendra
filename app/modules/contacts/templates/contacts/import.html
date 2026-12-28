@@ -46,9 +46,9 @@
     <div><span>{{ loop.index }}</span><b>{{ label }}</b></div>
   {% endfor %}
 </div>
-<section class="import-card" id="importer" data-status="{{ url_for('contacts.import_status', job_id=latest.id) if latest else '' }}"
-         data-preview="{{ url_for('contacts.import_preview', job_id=draft.id) if draft else '' }}">
-  <form id="upload" method="post" enctype="multipart/form-data">
+<section class="import-card" id="importer" data-status="{{ url_for('contacts.import_status', job_id=job.id) if job else '' }}"
+         data-preview="{{ url_for('contacts.import_preview', job_id=job.id) if job and job.status == 'Mapping' else '' }}">
+  <form id="upload" method="post" action="{{ url_for('contacts.import_contacts', segment_id=selected_segment_id) }}" enctype="multipart/form-data" autocomplete="off">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <label class="dropzone">
       <input type="file" name="file" accept=".csv,.tsv,.txt,.json" required>
@@ -81,9 +81,9 @@
     <progress max="100" aria-label="Import progress"></progress>
     <p></p>
     <a class="btn" href="{{ url_for('contacts.list_contacts') }}">View contacts</a>
-    <a class="btn" href="{{ url_for('contacts.import_contacts') }}" hidden>New upload</a>
+    <a class="btn" href="{{ url_for('contacts.import_contacts', segment_id=selected_segment_id) }}" hidden>New upload</a>
   </div>
   <p hidden id="import-error" role="alert"></p>
 </section>
 {% endblock %}
-{% block scripts %}<script src="{{ url_for('static', filename='js/import.js') }}"></script>{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/import.js', v='fresh') }}"></script>{% endblock %}

@@ -12,7 +12,7 @@
 </dd></dl>{% if contact.linkedin or contact.twitter %}<div class="socials">{% if contact.linkedin %}<a href="{{ contact.linkedin }}"><i data-lucide="linkedin"></i></a>{% endif %}{% if contact.twitter %}<a href="{{ contact.twitter }}"><i data-lucide="twitter"></i></a>{% endif %}</div>{% endif %}</aside><div class="profile-history">
   {% include 'contacts/_notes.html' %}
   <section class="timeline-card"><div class="card-title"><div><h2>Activity timeline</h2><p>Every interaction with this contact.</p></div></div>
-  <div class="timeline">{% for event in contact.activities %}<article><span class="timeline-icon"><i data-lucide="{{ 'notebook-pen' if event.type=='note_added' else 'user-plus' if event.type=='created' else 'pencil' if event.type=='updated' else 'activity' }}"></i></span><div><b>{{ event.description }}{% if event.metadata_json and 'points' in event.metadata_json %} · {{ '+' if event.metadata_json.points|float > 0 }}{{ event.metadata_json.points }} pts{% endif %}</b><p>{{ event.source }} · {{ event.created_at.strftime('%b %d, %Y at %H:%M') }}</p></div></article>{% else %}<div class="empty-mini">No activity recorded yet.</div>{% endfor %}</div></section>
+  <div class="timeline">{% for event in contact.activities %}<article><span class="timeline-icon"><i data-lucide="{{ 'notebook-pen' if event.type=='note_added' else 'user-plus' if event.type=='created' else 'pencil' if event.type=='updated' else 'activity' }}"></i></span><div><b>{{ event.description }}{% if event.metadata_json and 'points' in event.metadata_json %} · {{ '+' if event.metadata_json.points|float > 0 }}{{ event.metadata_json.points }} pts{% endif %}</b><p>{{ event.source }} · {{ (event.created_at|browser_time).strftime('%b %d, %Y at %H:%M') }}</p></div></article>{% else %}<div class="empty-mini">No activity recorded yet.</div>{% endfor %}</div></section>
 </div><aside class="info-card">
 {% include 'points/_contact.html' %}
 {% include 'contacts/_validation.html' %}
@@ -36,4 +36,12 @@
     <a href="{{ url_for('segments.index') }}">Browse segments →</a>
   {% endfor %}
 </section>
-<h2>Additional information</h2><section><h3>Marketing</h3><dl><dt>Lead source</dt><dd>{{ contact.lead_source or '—' }}</dd><dt>Email status</dt><dd>{{ contact.email_status }}</dd><dt>Subscription</dt><dd>{{ contact.subscription_status }}</dd></dl></section><section><h3>Company</h3><dl><dt>Industry</dt><dd>{{ contact.industry or '—' }}</dd><dt>Domain</dt><dd>{{ contact.business_domain or '—' }}</dd><dt>Department</dt><dd>{{ contact.department or '—' }}</dd></dl></section><section><h3>Record</h3><dl><dt>Created</dt><dd>{{ contact.created_at.strftime('%b %d, %Y') }}</dd><dt>Updated</dt><dd>{{ contact.updated_at.strftime('%b %d, %Y') }}</dd></dl></section>{% if contact.notes %}<section><h3>Internal notes</h3><p>{{ contact.notes }}</p></section>{% endif %}</aside></div>{% endblock %}
+<h2>Additional information</h2>
+{% if custom_fields %}
+<section><h3>Custom Fields</h3><dl>
+  {% for key,label in custom_fields.items() %}
+    <dt>{{ label }}</dt><dd>{{ custom_values.get(key, '—') }}</dd>
+  {% endfor %}
+</dl></section>
+{% endif %}
+<section><h3>Marketing</h3><dl><dt>Lead source</dt><dd>{{ contact.lead_source or '—' }}</dd><dt>Email status</dt><dd>{{ contact.email_status }}</dd><dt>Subscription</dt><dd>{{ contact.subscription_status }}</dd></dl></section><section><h3>Company</h3><dl><dt>Industry</dt><dd>{{ contact.industry or '—' }}</dd><dt>Domain</dt><dd>{{ contact.business_domain or '—' }}</dd><dt>Department</dt><dd>{{ contact.department or '—' }}</dd></dl></section><section><h3>Record</h3><dl><dt>Created</dt><dd>{{ (contact.created_at|browser_time).strftime('%b %d, %Y') }}</dd><dt>Updated</dt><dd>{{ (contact.updated_at|browser_time).strftime('%b %d, %Y') }}</dd></dl></section>{% if contact.notes %}<section><h3>Internal notes</h3><p>{{ contact.notes }}</p></section>{% endif %}</aside></div>{% endblock %}

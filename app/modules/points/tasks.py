@@ -17,7 +17,6 @@ from ..contacts.models import Contact, ContactActivity
 from ..emails.message import message_file
 from ..emails.models import EmailDraft
 from ..segments.models import SegmentAttributes
-from ..segments.tasks import contacts_changed
 from .models import PointRun, PointTrigger
 
 
@@ -77,10 +76,16 @@ def push_contact(job, contact, attributes):
 
 
 def deliver_mail(job, contact, attributes):
-    draft = EmailDraft.query.filter_by(id=int(job.target), workspace_id=contact.workspace_id).first()
+    draft = EmailDraft.query.filter_by(id=int(job.target), workspace_id=contact.workspace_id,
+                                       is_campaign=False).first()
     if not draft:
         raise ValueError("The selected email no longer exists.")
     raw = message_file(draft, contact, attributes, user_address=job.recipient or None)
+    send_smtp(raw)
+    return draft.internal_name
+
+
+def send_smtp(raw):
     message = BytesParser(policy=policy.default).parsebytes(raw)
     config = current_app.config
     security = config["SMTP_SECURITY"].lower()
@@ -95,7 +100,6 @@ def deliver_mail(job, contact, attributes):
         refused = smtp.send_message(message)
         if message["To"].addresses[0].addr_spec in refused:
             raise ValueError("SMTP rejected the recipient.")
-    return draft.internal_name
 
 
 @shared_task(ignore_result=True)
@@ -111,7 +115,7 @@ def deliver_trigger(job_id):
         trigger = db.session.get(PointTrigger, job.trigger_id) if job.trigger_id else None
         if not trigger or not trigger.enabled:
             raise ValueError("Trigger paused or deleted.")
-        if not contact or contact.deleted_at or contact.workspace_id != "default":
+        if not contact or contact.deleted_at:
             raise ValueError("Contact unavailable.")
         extra = db.session.get(SegmentAttributes, contact.id)
         attributes = extra.attributes if extra else {}
@@ -150,5 +154,3 @@ def deliver_trigger(job_id):
         )
     )
     db.session.commit()
-    if job.status == "Sent" and job.action == "email.send":
-        contacts_changed()

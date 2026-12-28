@@ -1,0 +1,34 @@
+.wm {display:grid;gap:20px;min-width:0;font-variant-numeric:tabular-nums}
+.wm header,.wm-head,.wm-actions {display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:space-between}
+.wm h1,.wm h2,.wm p,.wm dl,.wm dd {margin:0}
+.wm h1 {font-size:27px;letter-spacing:-.8px}
+.wm h2 {font-size:16px;letter-spacing:-.35px}
+.wm p,.wm small,.wm dt,.wm-head span {color:var(--muted);font-size:13px;line-height:1.6}
+.wm p {margin-top:7px}
+.wm section {border:1px solid var(--border);background:var(--card);border-radius:15px;box-shadow:var(--shadow);padding:22px;min-width:0}
+.wm [hidden],#wm-live:empty {display:none}
+#wm-code pre {background:#141d31;color:#e4eafa;font-size:13px;line-height:1.8;padding:19px;border-radius:11px;white-space:pre-wrap;overflow-wrap:anywhere;user-select:all}
+.wm-actions {justify-content:flex-start;margin-bottom:15px}
+.wm-actions span,.wm-online {color:#13976d}
+.wm .wm-warning,#wm-error {color:var(--orange)}
+.wm-stats {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:15px;margin-bottom:20px}
+.wm-stats strong {display:block;font-size:28px;margin-top:10px;letter-spacing:-1px}
+.wm-stats section:first-child strong {color:#13976d}
+.wm-grid {display:grid;align-items:center;gap:16px;grid-template-columns:minmax(0,2.25fr) minmax(0,1.3fr) 1fr 1fr 1fr;font-size:13px}
+.wm-label {color:var(--muted);font-size:12px;font-weight:600;padding:20px 0 11px}
+.wm details {border-top:1px solid var(--border)}
+.wm summary {cursor:pointer;padding:16px 0;list-style:none}
+.wm summary::-webkit-details-marker {display:none}
+.wm summary b,.wm summary small {display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.wm summary small {font-size:12px;margin-top:3px}
+.wm summary span {min-width:0;overflow-wrap:anywhere}
+.wm summary a,.wm summary:hover span:first-child {color:var(--orange)}
+.wm details dl {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px;padding:16px;border-radius:11px;background:var(--bg);font-size:13px;overflow-wrap:anywhere;margin-bottom:14px}
+.wm-online::before {content:'';display:inline-block;width:7px;height:7px;border-radius:50%;background:currentColor;margin-right:6px}
+@media(max-width:1050px){
+    .wm-stats,.wm-grid {grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+    .wm-label {display:none}
+    .wm summary span:first-child {grid-column:1/-1}
+    .wm details:first-of-type {margin-top:15px}
+    .wm section {padding:15px}
+}

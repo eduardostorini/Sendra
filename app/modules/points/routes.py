@@ -14,13 +14,12 @@ from flask import (
 from sqlalchemy import func, select
 from sqlalchemy.orm.exc import StaleDataError
 
-from app.extensions import csrf, db
+from app.extensions import csrf, db, workspace_key
 
 from ..contacts.models import Contact, ContactActivity, Tag
 from ..contacts.validators import normalize_email
 from ..emails.models import EmailDraft
 from ..segments.models import Segment, SegmentAttributes
-from ..segments.tasks import contacts_changed
 from .models import PointEntry, PointRule, PointRun, PointTrigger
 from .scoring import (
     ACTIONS,
@@ -60,14 +59,14 @@ def targets():
     return {
         "lead.changelists": [
             (str(x.id), x.name)
-            for x in Segment.query.filter_by(workspace_id="default", revision=0).order_by(Segment.name)
+            for x in Segment.query.filter_by(workspace_id=workspace_key(), revision=0).order_by(Segment.name)
         ],
         "lead.changetags": [
-            (str(x.id), x.name) for x in Tag.query.filter_by(workspace_id="default").order_by(Tag.name)
+            (str(x.id), x.name) for x in Tag.query.filter_by(workspace_id=workspace_key()).order_by(Tag.name)
         ],
         "email.send": [
             (str(x.id), x.internal_name)
-            for x in EmailDraft.query.filter_by(workspace_id="default")
+            for x in EmailDraft.query.filter_by(workspace_id=workspace_key(), is_campaign=False)
             .with_entities(EmailDraft.id, EmailDraft.internal_name)
             .order_by(EmailDraft.internal_name)
         ],
@@ -96,7 +95,7 @@ def index():
     summary = db.session.execute(
         select(func.count(PointEntry.activity_id), func.count(func.distinct(PointEntry.contact_id)))
         .join(Contact, Contact.id == PointEntry.contact_id)
-        .where(Contact.workspace_id == "default", Contact.deleted_at.is_(None))
+        .where(Contact.workspace_id == workspace_key(), Contact.deleted_at.is_(None))
     ).one()
     triggers = (
         PointTrigger.query.filter(PointTrigger.action.in_(TRIGGERS))
@@ -111,7 +110,7 @@ def index():
         query = (
             select(model, Contact.email)
             .join(Contact, model.contact_id == Contact.id)
-            .where(Contact.workspace_id == "default", Contact.deleted_at.is_(None))
+            .where(Contact.workspace_id == workspace_key(), Contact.deleted_at.is_(None))
         )
         if tab == "history":
             query = query.add_columns(ContactActivity.description).join(
@@ -181,9 +180,9 @@ def read_trigger(item, action):
         name_tag = data["new_tag"].strip()
         if operation != "add" or len(name_tag) > 80:
             raise ValueError("Use Add and a tag name up to 80 characters.")
-        tag = Tag.query.filter_by(workspace_id="default", name=name_tag).first()
+        tag = Tag.query.filter_by(workspace_id=workspace_key(), name=name_tag).first()
         if not tag:
-            tag = Tag(workspace_id="default", name=name_tag)
+            tag = Tag(workspace_id=workspace_key(), name=name_tag)
             db.session.add(tag)
             db.session.flush()
         target = str(tag.id)
@@ -308,12 +307,11 @@ def record(contact, data, source):
         )
     )
     db.session.commit()
-    contacts_changed()
     return True
 
 
 def active_contacts():
-    return Contact.query.filter_by(workspace_id="default", deleted_at=None).with_for_update()
+    return Contact.query.filter_by(workspace_id=workspace_key(), deleted_at=None).with_for_update()
 
 
 @points_bp.post("/contacts/<contact_id>")

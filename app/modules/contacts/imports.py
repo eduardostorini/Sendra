@@ -4,7 +4,6 @@ import json
 import re
 from collections import Counter
 from pathlib import Path
-from time import monotonic
 from itertools import islice
 from datetime import date, datetime, timezone
 
@@ -13,12 +12,12 @@ from sqlalchemy import text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
-from app.extensions import db
+from app.extensions import db, workspace_key
 from app.modules.segments.filters import IMPORT_FIELDS, attribute_value
 from app.modules.segments.models import Membership, Segment, SegmentAttributes
-from app.modules.segments.tasks import contacts_changed
-from .models import Contact, ContactActivity, ContactImport
+from .models import Contact, ContactActivity, ContactImport, GlobalSuppression
 from .services import ALLOWED_FIELDS
+from .custom_fields import definitions, field_key
 from .validators import normalize_email
 
 
@@ -77,15 +76,17 @@ def preview(raw, extension, header):
     if not columns or len(columns) > 1000:
         raise ValueError("Choose a file with 1 to 1,000 columns.")
     samples = list(islice(rows, 3))
+    custom = definitions()
+    names = {field_key(label): key for key, label in custom.items()}
     suggestions = []
     for i, column in enumerate(columns):
-        field = suggest(column)
+        field = suggest(column) or names.get(field_key(column), "")
         suggestions.append(field if field not in suggestions else "")
-    return dict(columns=columns, suggestions=suggestions, fields=FIELDS,
+    return dict(columns=columns, suggestions=suggestions, fields=FIELDS + list(custom), labels=custom,
                 samples=[[str(value or "")[:100] for value in row[:len(columns)]] for row in samples])
 
 
-def prepare_row(row):
+def prepare_row(row, custom=()):
     if not isinstance(row, dict) or None in row:
         raise ValueError("Invalid row.")
     data = {}
@@ -94,10 +95,12 @@ def prepare_row(row):
         if field == "full_name" and value:
             data["full_name"] = str(value).strip()
             continue
-        if field not in FIELDS or value is None or value == "":
+        if (field not in FIELDS and field not in custom) or value is None or value == "":
             continue
         value = str(value).strip()
-        if field in IMPORT_FIELDS:
+        if field in custom and (len(value) > 2000 or "\x00" in value):
+            raise ValueError(f"Field too long: {field}.")
+        if field in IMPORT_FIELDS or field in custom:
             data.setdefault("_attributes", {})[field] = attribute_value(field, value)
             continue
         column = Contact.__table__.columns[field]
@@ -150,18 +153,30 @@ def apply_contact_type(record, emails, contact_type):
             for key in changed
         ])
         record.updated += len(changed)
+    if contact_type == "bounced":
+        for email in emails:
+            GlobalSuppression.add_email(email, "Bounce import")
 
 
 def insert_batch(record, batch):
     insert = pg_insert if db.engine.dialect.name == "postgresql" else sqlite_insert
     extras = {}
     contact_type = record.settings.get("contact_type", "keep")
+    allowed = []
     for row in batch:
+        if contact_type != "bounced" and GlobalSuppression.matches(row["email"]):
+            record.blacklisted += 1
+            continue
         if contact_type == "bounced":
             row["email_status"] = "Bounced"
         elif contact_type in {"subscribed", "unsubscribed", "blocked"}:
             row["subscription_status"] = contact_type.title()
+        row["workspace_id"] = record.workspace_id
         extras.setdefault(row["email"], row.pop("_attributes", {}))
+        allowed.append(row)
+    batch = allowed
+    if not batch:
+        return
     statement = insert(Contact).on_conflict_do_nothing(
         index_elements=["workspace_id", "email"]
     ).returning(Contact.id, Contact.email)
@@ -198,7 +213,7 @@ def reserve_import(file_name, size, digest, allow_reuse=False):
         if not db.session.scalar(text("SELECT pg_try_advisory_xact_lock(:key)"), {"key": key}):
             return None, "This file is currently being imported."
 
-    previous = ContactImport.query.filter_by(workspace_id="default", file_hash=digest)
+    previous = ContactImport.query.filter_by(workspace_id=workspace_key(), file_hash=digest)
     if not allow_reuse and previous.filter(ContactImport.status == "Completed",
                        (ContactImport.imported > 0) | (ContactImport.updated > 0)).first():
         return None, "This file has already been imported."
@@ -242,7 +257,9 @@ def run_import(record, raw):
         segment_id = record.settings.get("segment_id")
         contact_type = record.settings.get("contact_type", "keep")
         record.updated = 0
+        record.blacklisted = 0
         mapping = record.settings["mapping"]
+        custom = definitions(record.workspace_id)
         header = record.settings["header"]
         _, rows = read_rows(raw, extension, header)
         total = sum(1 for row in rows if row)
@@ -252,7 +269,6 @@ def run_import(record, raw):
         # Keep progress visible separately from the atomic contact transaction.
         job_id = record.id
         db.session.expunge(record)
-        last_report = monotonic()
         with db.session.begin_nested():
             if segment_id:
                 target = Segment.query.filter_by(id=segment_id, workspace_id=record.workspace_id, revision=0).with_for_update().first()
@@ -261,7 +277,7 @@ def run_import(record, raw):
             for processed, row in enumerate(filter(bool, rows), 1):
                 try:
                     data = {key: value for key, value in zip(mapping, row) if key}
-                    batch.append(prepare_row(data))
+                    batch.append(prepare_row(data, custom))
                 except ValueError as error:
                     reason = str(error)
                     if reason not in {"Email is required.", "Invalid row.", "Name too long."} and not reason.startswith("Field too long:"):
@@ -271,15 +287,15 @@ def run_import(record, raw):
                 if len(batch) == 500:
                     insert_batch(record, batch)
                     batch.clear()
-                if processed % 100 == 0 and monotonic() - last_report >= 0.4 and db.engine.dialect.name == "postgresql":
+                if processed % 100 == 0 and db.engine.dialect.name == "postgresql":
                     with db.engine.begin() as connection:
                         connection.execute(db.update(ContactImport).where(ContactImport.id == job_id).values(
                             settings={"queued": True, "segment_id": segment_id, "linked": record.linked,
                                       "contact_type": contact_type, "updated": record.updated,
                                       "processed": processed, "added": record.imported,
-                                      "invalid": record.invalid, "duplicates": record.duplicates}
+                                      "invalid": record.invalid, "duplicates": record.duplicates,
+                                      "blacklisted": record.blacklisted}
                         ))
-                    last_report = monotonic()
             if batch:
                 insert_batch(record, batch)
     except (ValueError, csv.Error, db.exc.DataError, db.exc.IntegrityError):
@@ -287,21 +303,20 @@ def run_import(record, raw):
         message = "Import failed. Check the file format, encoding and field values."
     else:
         message = (f"Import complete: {record.imported} contacts added, "
-                   f"{record.duplicates} duplicates, {record.invalid} invalid.")
+                   f"{record.duplicates} duplicates, {record.invalid} invalid, "
+                   f"{record.blacklisted} avoided by the blacklist.")
         if not record.imported and not record.updated and not record.linked:
-            message = f"No contacts added. {record.duplicates} duplicates, {record.invalid} invalid."
+            message = f"No contacts added. {record.duplicates} duplicates, {record.invalid} invalid, {record.blacklisted} avoided by the blacklist."
     if segment_id:
         message += f" {record.linked} contacts added to the segment."
     if contact_type != "keep":
         message += f" {contact_type.title()} selected. {record.updated} existing contacts updated."
     if reasons:
         message += " " + " ".join(f"{reason} ({count})" for reason, count in reasons.most_common(3))
-    record.settings = {"message": message, "contact_type": contact_type, "segment_id": segment_id, "linked": record.linked, "processed": record.imported + record.invalid + record.duplicates}
-    record.status = "Completed" if record.imported or record.updated or record.linked else "Failed"
+    record.settings = {"message": message, "contact_type": contact_type, "segment_id": segment_id, "linked": record.linked, "processed": record.total_records, "blacklisted": record.blacklisted}
+    record.status = "Completed" if record.imported or record.updated or record.linked or record.blacklisted else "Failed"
     record.completed_at = datetime.now(timezone.utc)
-    category = "success" if record.imported or record.updated or record.linked else "error"
+    category = "success" if record.imported or record.updated or record.linked or record.blacklisted else "error"
     db.session.add(record)
     db.session.commit()
-    if category == "success":
-        contacts_changed()
     return message, category

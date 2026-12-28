@@ -1,7 +1,7 @@
 {% extends 'segments/base.html' %}
 {% block directory %}
 <header class="page-heading">
-  <div><h1>Segments</h1><p>Organize contacts into manual lists or audiences that update automatically.</p></div>
+  <div><h1>Segments</h1><p>Dynamic segments update every 15 minutes.</p></div>
   <a class="btn primary" href="{{ url_for('segments.edit') }}"><i data-lucide="plus"></i>New segment</a>
 </header>
 <section class="data-card">
@@ -30,7 +30,7 @@
           <td>{{ 'Dynamic' if item.dynamic else 'Manual' }}</td>
           <td><a class="status status-lead" href="{{ url_for('segments.detail',segment_id=item.id) }}">{{ '{:,}'.format(count) }}</a></td>
           <td><span class="status status-{{ item.status|lower }}">{{ item.status }}</span></td>
-          <td>{{ item.refreshed_at.strftime('%b %d, %Y · %H:%M UTC') if item.refreshed_at else '—' }}</td>
+          <td>{{ (item.refreshed_at|browser_time).strftime('%b %d, %Y · %H:%M %Z') if item.refreshed_at else '—' }}</td>
           <td><a class="btn compact" href="{{ url_for('segments.edit',segment_id=item.id) }}">Edit</a></td>
         </tr>
       {% endfor %}

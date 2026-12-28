@@ -22,6 +22,7 @@
 #contact-lifecycle select:disabled { opacity: .7; cursor: default; }
 #contact-lifecycle option { color: var(--text); background: var(--card); }
 #contact-lifecycle .status-customer { color: #15803d; background: #f0fdf4; }
+#contact-lifecycle .status-blacklisted { color: #991b1b; background: #fee2e2; }
 #contact-lifecycle [role=status] { font-size: 11px; color: var(--muted); }
 #contact-lifecycle [role=status]:empty { display: none; }
 #contact-lifecycle [role=status][data-error] { color: #dc2626; }

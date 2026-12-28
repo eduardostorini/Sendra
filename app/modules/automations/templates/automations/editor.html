@@ -1,0 +1,61 @@
+{% extends 'layouts/base.html' %}
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static',filename='css/automations.css') }}">
+<section id="flow" data-url="{{ url_for('automations.editor') }}">
+  <header class="flow-head">
+    <div>
+      <h1>Automations</h1>
+      <div class="flow-name">
+        <select id="flow-library" aria-label="Open saved automation">
+          <option value="">New automation</option>
+          {% for draft in drafts %}<option value="{{ draft.id }}">{{ draft.name }}</option>{% endfor %}
+        </select>
+        <input id="flow-title" aria-label="Automation name" maxlength="160" placeholder="Untitled automation">
+      </div>
+    </div>
+    <div class="flow-tools">
+      <span id="flow-state" role="status">Draft</span>
+      <button class="btn" id="flow-test"><i data-lucide="play"></i>Test flow</button>
+      <button class="btn primary" id="flow-save"><i data-lucide="save"></i>Save draft</button>
+    </div>
+  </header>
+  <div class="flow-frame">
+    <aside id="flow-library-panel">
+      <div class="flow-panel-head"><strong>Blocks</strong><i data-lucide="blocks"></i></div>
+      <label class="flow-search"><i data-lucide="search"></i><input type="search" id="flow-search" placeholder="Search blocks" aria-label="Search blocks"></label>
+      <div id="flow-catalog"></div>
+    </aside>
+    <section class="flow-board" aria-label="Workflow canvas">
+      <div id="flow-view">
+        <div id="flow-world">
+          <svg id="flow-wires" width="100%" height="100%" aria-label="Connections"></svg>
+          <div id="flow-nodes"></div>
+        </div>
+      </div>
+      <small class="flow-hint">Drag blocks here. Connect the dots to link steps.</small>
+      <div class="flow-zoom">
+        <button title="Undo" id="flow-undo"><i data-lucide="undo-2"></i></button>
+        <button title="Redo" id="flow-redo"><i data-lucide="redo-2"></i></button>
+        <button title="Zoom out" id="flow-out"><i data-lucide="minus"></i></button>
+        <button title="Reset zoom" id="flow-percent">100%</button>
+        <button title="Zoom in" id="flow-in"><i data-lucide="plus"></i></button>
+        <button title="Fit flow" id="flow-fit"><i data-lucide="maximize"></i></button>
+      </div>
+      <div id="flow-note" role="status" hidden></div>
+      <aside id="flow-settings" hidden>
+        <div class="flow-panel-head"><strong id="flow-label"></strong><button title="Close" id="flow-close"><i data-lucide="x"></i></button></div>
+        <form id="flow-config"></form>
+      </aside>
+    </section>
+  </div>
+  <dialog id="flow-run">
+    <h2>Test flow</h2>
+    <p>Simulation only. Choose a path at each decision.</p>
+    <ol></ol>
+    <div class="flow-tools"></div>
+    <button class="btn" id="flow-end">Close</button>
+  </dialog>
+</section>
+<script id="flow-sources" type="application/json">{{ sources|tojson }}</script>
+{% endblock %}
+{% block scripts %}<script defer src="{{ url_for('static',filename='js/automations.js') }}"></script>{% endblock %}

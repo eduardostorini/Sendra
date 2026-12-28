@@ -1,0 +1,40 @@
+<div class="modal-wrap" x-show="resultsOpen" @keydown.escape.window="resultsOpen=false">
+  <div class="modal-backdrop" @click="resultsOpen=false"></div>
+  <form class="results-modal" role="dialog" aria-modal="true" aria-label="Send form results" @submit.prevent="saveResults()">
+    <header>
+      <span class="title-icon"><i data-lucide="send"></i></span>
+      <h2>Send form results</h2>
+      <button type="button" class="modal-close" aria-label="Close" @click="resultsOpen=false"><i data-lucide="x"></i></button>
+    </header>
+    <div class="modal-body">
+      <div class="two-col">
+        <label>Name <span>*</span><input x-ref="actionName" x-model="editing.title" required pattern=".*\S.*" placeholder="Sales notification"></label>
+        <label>Subject <span>*</span><input x-model="editing.subject" required pattern=".*\S.*" placeholder="New form submission"></label>
+      </div>
+      <label>Description<textarea rows="2" x-model="editing.description"></textarea></label>
+      <label class="check-line"><input type="checkbox" x-model="editing.reply"><i data-lucide="reply"></i>Reply to contact</label>
+      <label for="results-message">Message</label>
+      <div class="message-tools">
+        <button type="button" title="Bold" @click="insertText('**','**')"><b>B</b></button>
+        <button type="button" title="Italic" @click="insertText('*','*')"><em>I</em></button>
+        <button type="button" title="Link" @click="insertText('[','](https://)')"><i data-lucide="link"></i></button>
+        <button type="button" class="insert-field" @click="insertOpen=!insertOpen"><i data-lucide="braces"></i>Click to insert field</button>
+      </div>
+      <textarea id="results-message" x-ref="bodyText" x-model="editing.message" rows="6"></textarea>
+      <div class="merge-list" x-show="insertOpen">
+        <template x-for="field in mergeFields" :key="field.id">
+          <button type="button" class="btn compact" @click="insertText('{field:'+field.id+'}')" x-text="field.label || field.name"></button>
+        </template>
+        <small x-show="!mergeFields.length">Add a response field in Fields first.</small>
+      </div>
+      <div class="recipient-grid">
+        <label class="check-card"><input type="checkbox" x-model="editing.owner"><i data-lucide="user-round-check"></i><span>Send to owner</span></label>
+        <label class="check-card"><input type="checkbox" x-model="editing.contact"><i data-lucide="mail"></i><span>Send to contact</span></label>
+      </div>
+    </div>
+    <footer>
+      <button type="button" class="btn" @click="resultsOpen=false">Cancel</button>
+      <button class="btn primary"><i data-lucide="check"></i>Save action</button>
+    </footer>
+  </form>
+</div>

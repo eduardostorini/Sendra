@@ -1,5 +1,6 @@
 {% extends 'layouts/base.html' %}
 {% set title = 'Companies' %}
+{% from 'partials/directory.html' import location %}
 {% block content %}
 <a class="back-link" href="{{ back }}"><i data-lucide="arrow-left"></i>Companies</a>
 <div class="page-heading">
@@ -22,7 +23,7 @@
             </td>
             <td>{{ contact.email }}</td>
             <td>{{ contact.job_title or '—' }}</td>
-            <td>{{ [contact.city,contact.country]|select|join(', ') or '—' }}</td>
+            <td>{{ location(contact.country, contact.city) }}</td>
             <td><span class="status status-{{ contact.lifecycle_status|lower|replace(' ','-') }}">{{ contact.lifecycle_status }}</span></td>
           </tr>
         {% endfor %}

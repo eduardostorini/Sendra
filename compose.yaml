@@ -7,12 +7,14 @@ services:
     environment: &sendra-env
       DATABASE_URL: postgresql+psycopg://sendra:${POSTGRES_PASSWORD:-sendra_dev}@postgres:5432/sendra
       REDIS_URL: redis://redis:6379/0
+      COMPANY_SYNC_INTERVAL_SECONDS: ${COMPANY_SYNC_INTERVAL_SECONDS:-300}
       SECRET_KEY: ${SECRET_KEY:-change-this-in-production}
       UPLOAD_FOLDER: /app/uploads
       POINTS_EVENT_TOKEN: ${POINTS_EVENT_TOKEN:-}
       POINTS_WEBHOOK_URL: ${POINTS_WEBHOOK_URL:-}
       POINTS_WEBHOOK_TOKEN: ${POINTS_WEBHOOK_TOKEN:-}
       SMTP_HOST: ${SMTP_HOST:-}
+      WEBSITE_TRUST_GEO_HEADERS: ${WEBSITE_TRUST_GEO_HEADERS:-0}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_SECURITY: ${SMTP_SECURITY:-starttls}
       SMTP_USERNAME: ${SMTP_USERNAME:-}
@@ -33,9 +35,71 @@ services:
     build: .
     restart: unless-stopped
     command: ["celery", "-A", "celery_worker.celery_app", "worker", "--loglevel=INFO", "--concurrency=2"]
+    environment:
+      <<: *sendra-env
+      EMAIL_CHECK_THREADS: ${EMAIL_CHECK_THREADS:-8}
+    volumes:
+      - uploads:/app/uploads
+    depends_on:
+      web:
+        condition: service_healthy
+  import-worker:
+    build: .
+    restart: unless-stopped
+    command: ["celery", "-A", "celery_worker.celery_app", "worker", "--queues=imports", "--concurrency=1", "--prefetch-multiplier=1", "--loglevel=INFO"]
     environment: *sendra-env
     volumes:
       - uploads:/app/uploads
+    depends_on:
+      web:
+        condition: service_healthy
+  validation-worker:
+    build: .
+    restart: unless-stopped
+    command: ["celery", "-A", "celery_worker.celery_app", "worker", "--queues=validation", "--concurrency=1", "--prefetch-multiplier=1", "--loglevel=INFO"]
+    environment:
+      <<: *sendra-env
+      EMAIL_CHECK_THREADS: ${EMAIL_CHECK_THREADS:-8}
+    depends_on:
+      web:
+        condition: service_healthy
+  company-discovery-worker:
+    build: .
+    restart: unless-stopped
+    command: ["celery", "-A", "celery_worker.celery_app", "worker", "--queues=company-discovery", "--concurrency=1", "--prefetch-multiplier=1", "--loglevel=INFO"]
+    environment: *sendra-env
+    depends_on:
+      web:
+        condition: service_healthy
+  segments-worker:
+    build: .
+    restart: unless-stopped
+    command: ["celery", "-A", "celery_worker.celery_app", "worker", "--queues=segments", "--concurrency=1", "--prefetch-multiplier=1", "--loglevel=INFO"]
+    environment: *sendra-env
+    depends_on:
+      web:
+        condition: service_healthy
+  automations-worker:
+    build: .
+    restart: unless-stopped
+    command: ["celery", "-A", "celery_worker.celery_app", "worker", "--queues=automations", "--concurrency=1", "--prefetch-multiplier=1", "--loglevel=INFO"]
+    environment: *sendra-env
+    depends_on:
+      web:
+        condition: service_healthy
+  beat:
+    build: .
+    restart: unless-stopped
+    command: ["celery", "-A", "celery_worker.celery_app", "beat", "--loglevel=INFO"]
+    environment: *sendra-env
+    depends_on:
+      web:
+        condition: service_healthy
+  drip:
+    build: .
+    restart: unless-stopped
+    command: ["flask", "--app", "wsgi:app", "drip", "schedule"]
+    environment: *sendra-env
     depends_on:
       web:
         condition: service_healthy

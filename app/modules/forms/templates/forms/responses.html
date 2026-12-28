@@ -1,0 +1,24 @@
+{% extends 'layouts/base.html' %}
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/forms.css',v='install') }}">
+<div class="form-studio">
+  <header class="studio-head">
+    <div>
+      <a class="back-link" href="{{ url_for('forms.editor',form=item.id) }}">← Edit form</a>
+      <h1>{{ item.definition.name }}</h1><p>{{ entries.total }} responses</p>
+    </div>
+  </header>
+  {% for entry in entries %}
+    <article class="form-card response-card">
+      <strong>{{ (entry.created_at|browser_time).strftime('%b %d, %Y · %H:%M %Z') }}</strong>
+      <dl>{% for answer in entry.answers %}
+        <dt>{{ answer.label }}</dt><dd>{{ answer.value }}</dd>
+      {% endfor %}</dl>
+    </article>
+  {% else %}
+    <div class="form-card"><h2>No responses yet</h2></div>
+  {% endfor %}
+  {% if entries.has_prev %}<a class="btn" href="?page={{ entries.prev_num }}">Previous</a>{% endif %}
+  {% if entries.has_next %}<a class="btn" href="?page={{ entries.next_num }}">Next</a>{% endif %}
+</div>
+{% endblock %}

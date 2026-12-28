@@ -1,0 +1,192 @@
+{% extends 'layouts/base.html' %}
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/forms.css',v='install1') }}">
+<script id="studio-publication" type="application/json">{{ {
+  'workspace': workspace, 'id': current.id if current else none,
+  'revision': current.revision if current else none, 'active': current.active if current else false,
+  'path': url_for('public_forms.show',token=current.token) if current else '',
+  'definition': current.definition if current else none
+}|tojson }}</script>
+<div class="form-studio" x-data="formStudio()" x-cloak>
+  <span hidden x-ref="countries">AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW</span>
+  <header class="studio-head">
+    <div><a class="back-link" href="/s/forms"><i data-lucide="arrow-left"></i> Forms</a><h1>Create form</h1><p>Build a form and decide what happens after every submission.</p></div>
+    <div class="studio-actions">
+      <button class="btn" @click="openInstall()"><i data-lucide="code-xml"></i>Install on site</button>
+      <button class="btn" @click="openPreview()"><i data-lucide="eye"></i>Preview</button>
+      <button class="btn primary" @click="openSave()" :disabled="loadingLists">
+        <i data-lucide="save"></i><span x-text="loadingLists ? 'Loading lists…' : 'Save form'"></span>
+      </button>
+    </div>
+  </header>
+    <div class="form-library" x-show="publication.id || {{ 'true' if published else 'false' }}">
+      <label>Saved forms
+        <select aria-label="Saved forms" onchange="location.assign(this.value)">
+          <option value="{{ url_for('forms.editor') }}">Local draft</option>
+          {% if not current %}
+            <option x-show="publication.id" :value="'?form='+publication.id" x-text="publication.definition?.name || 'Current form'" :selected="!!publication.id"></option>
+          {% endif %}
+          {% for entry in published %}
+            <option value="{{ url_for('forms.editor',form=entry.id) }}" {{ 'selected' if current and current.id==entry.id }}>
+              {{ entry.definition.name }} · {{ 'Published' if entry.active else 'Offline' }}
+            </option>
+          {% endfor %}
+        </select>
+      </label>
+      <a class="btn compact" x-show="publication.id" :href="'/s/forms/'+publication.id+'/responses'">Responses</a>
+    </div>
+
+  <nav class="step-tabs"><button :class="{active:tab==='details'}" @click="tab='details'">1 <span>Details</span></button><i data-lucide="chevron-right"></i><button :class="{active:tab==='fields'}" @click="tab='fields'">2 <span>Fields</span></button><i data-lucide="chevron-right"></i><button :class="{active:tab==='actions'}" @click="tab='actions'">3 <span>Actions</span></button></nav>
+
+  <section class="details-grid" x-show="tab==='details'">
+    <div class="form-card form-card-main">
+      <div class="card-title"><span class="title-icon"><i data-lucide="settings-2"></i></span><div><h2>Form details</h2><p>Give your form a name and define its appearance.</p></div></div>
+      <label>Name <span>*</span><input x-model="name" maxlength="120" placeholder="e.g. Contact us form"></label>
+      <label>Description <textarea x-model="description" rows="4" placeholder="Describe the purpose of this form…"></textarea></label>
+      <label>Submit button text<input x-model="submitLabel" placeholder="Submit"></label>
+      <div class="field-label">Form styling</div>
+      <div class="style-options"><button :class="{selected:style==='default'}" @click="style='default'"><span class="style-preview default"><i></i><i></i><b></b></span><strong>Default</strong><small>Clean Sendra style</small></button><button :class="{selected:style==='minimal'}" @click="style='minimal'"><span class="style-preview minimal"><i></i><i></i><b></b></span><strong>Minimal</strong><small>Simple and borderless</small></button><button :class="{selected:style==='custom'}" @click="style='custom'"><span class="style-preview custom"><i></i><i></i><b></b></span><strong>Custom</strong><small>Use your own CSS</small></button></div>
+      <label x-show="style==='custom'">Custom CSS declarations
+        <textarea rows="3" x-model="customCss" placeholder="color: #233044; background: #f7fafc;"></textarea>
+      </label>
+    </div>
+    <aside class="form-card submit-card">
+      <div class="card-title"><span class="title-icon green"><i data-lucide="circle-check"></i></span><div><h2>Successful submit action</h2><p>Choose what visitors see next.</p></div></div>
+      <label class="radio-option" :class="{selected:submit==='message'}"><input type="radio" x-model="submit" value="message"><i data-lucide="message-square"></i><span><b>Display message</b><small>Show a confirmation message</small></span></label>
+      <label class="radio-option" :class="{selected:submit==='redirect'}"><input type="radio" x-model="submit" value="redirect"><i data-lucide="external-link"></i><span><b>Redirect URL</b><small>Send visitors to another page</small></span></label>
+      <label class="radio-option" :class="{selected:submit==='remain'}"><input type="radio" x-model="submit" value="remain"><i data-lucide="refresh-cw"></i><span><b>Remain at form</b><small>Keep the completed form visible</small></span></label>
+      <label class="radio-option" :class="{selected:submit==='hide'}"><input type="radio" x-model="submit" value="hide"><i data-lucide="eye-off"></i><span><b>Hide form + display message</b><small>Replace the form with a message</small></span></label>
+      <label x-show="submit==='redirect'">Redirect URL<input x-model="redirectUrl" type="url" placeholder="https://example.com/thank-you"></label>
+      <label x-show="submit==='message'||submit==='hide'">Message<textarea rows="3" x-model="message"></textarea></label>
+    </aside>
+  </section>
+
+  <section class="builder-grid" x-show="tab==='fields'">
+    <dialog class="field-picker" x-ref="picker" aria-label="Add field"
+            @click.self="$refs.picker.close()">
+      <div>
+        <header>
+          <div class="tool-search">
+            <i data-lucide="search"></i>
+            <input autofocus x-model="fieldSearch" placeholder="Search fields" aria-label="Search fields">
+          </div>
+          <button class="icon-btn" aria-label="Close" @click="$refs.picker.close()"><i data-lucide="x"></i></button>
+        </header>
+        <div class="tool-list">
+          <template x-for="field in filteredFields" :key="field.id">
+            <button @click="$refs.picker.close(); addField(field)">
+              <i :data-lucide="field.icon"></i><span x-text="field.name"></span>
+            </button>
+          </template>
+          <p x-show="!filteredFields.length">No matching fields</p>
+        </div>
+      </div>
+    </dialog>
+    <div class="form-card canvas"><div class="canvas-head"><div><h2 x-text="name || 'Untitled form'"></h2><p x-text="description || 'Your form description will appear here.'"></p></div>
+        <button class="btn primary" @click="fieldSearch=''; $refs.picker.showModal()">
+          <i data-lucide="plus"></i>Add field
+        </button>
+      </div>
+      <template x-for="(field,index) in selectedFields" :key="field.id">
+        <div class="canvas-field" :class="{'editing': field.id===activeId}">
+          <div class="field-copy" @focusin="activeId=field.id">
+            <div class="field-heading">
+              <small x-text="field.name"></small>
+              <button type="button" aria-label="Edit field text" @click="focusLabel(field.id, true)"><i data-lucide="pencil"></i></button>
+              <button type="button" aria-label="Remove field" @click="selectedFields.splice(index,1)"><i data-lucide="trash-2"></i></button>
+            </div>
+            <label>Label
+              <input :id="'field-label-'+field.id" x-model="field.label" :placeholder="field.name">
+            </label>
+            <label x-show="['checkbox','radio','select'].includes(field.inputType)">Options (one per line)
+              <textarea rows="3" x-model="field.options"></textarea>
+            </label>
+            <label x-show="['description','hidden','html'].includes(field.inputType)" x-text="field.name"></label>
+            <textarea class="wide" x-show="['description','hidden','html'].includes(field.inputType)" x-model="field.placeholder" aria-label="Content" placeholder="Content"></textarea>
+            <template x-if="['range','number'].includes(field.inputType)">
+              <div class="wide two-col">
+                <label>Minimum<input type="number" x-model.number="field.min"></label>
+                <label>Maximum<input type="number" x-model.number="field.max"></label>
+              </div>
+            </template>
+            <label x-show="['text','tel','email','url','password','textarea','company','select','country'].includes(field.inputType)">Placeholder
+              <input x-model="field.placeholder" placeholder="Texto de exemplo">
+            </label>
+            <label x-show="!['page','html','description','hidden'].includes(field.inputType)">
+              <input type="checkbox" x-model="field.required"> Required
+            </label>
+            <label>Help text
+              <textarea rows="2" x-model="field.help" placeholder="Orientação opcional"></textarea>
+            </label>
+          </div>
+        </div>
+      </template>
+      <footer class="submit-editor">
+        <label>Submit button text
+          <input x-ref="submitText" x-model="submitLabel" placeholder="Submit">
+        </label>
+        <button type="button" class="btn primary" title="Edit submit button text"
+                @click="$refs.submitText.select()">
+          <span x-text="submitLabel.trim() || 'Submit'"></span>
+          <i data-lucide="pencil"></i>
+        </button>
+      </footer>
+    </div>
+  </section>
+
+  <section class="actions-layout" x-show="tab==='actions'">
+    <div class="form-card"><div class="card-title action-title"><span class="title-icon purple"><i data-lucide="zap"></i></span><div><h2>Submit actions</h2><p>Run one or more actions whenever this form is submitted.</p></div><button class="btn primary compact" @click.stop="actionMenu=!actionMenu"><i data-lucide="plus"></i>Add action</button></div>
+      <div class="action-picker" x-show="actionMenu" @click.outside="actionMenu=false"><template x-for="action in actions"><button @click="addAction(action)"><i :data-lucide="action.icon"></i><span><b x-text="action.name"></b><small x-text="action.help"></small></span><i data-lucide="plus"></i></button></template></div>
+      <div class="action-empty" x-show="!selectedActions.length"><i data-lucide="workflow"></i><h3>No actions yet</h3><p>Add an action to automate what happens after a submission.</p><button class="btn" @click.stop="actionMenu=true"><i data-lucide="plus"></i>Add your first action</button></div>
+      <div class="selected-actions">
+        <template x-for="(action,index) in selectedActions" :key="action.id">
+          <div class="selected-action">
+            <span><i :data-lucide="action.icon"></i></span>
+            <div>
+              <b x-text="action.title || action.name"></b>
+              <small x-text="action.title ? action.name : action.help"></small>
+              <template x-if="![4,5,12].includes(action.id)">
+                <div class="action-values">
+                  <label x-text="action.help" :for="'value-'+action.id"></label>
+                  <input :id="'value-'+action.id" :type="action.id < 2 ? 'number' : [7,8].includes(action.id) ? 'url' : 'text'" x-model="action.value">
+                  <label x-show="action.secondary" x-text="action.secondary" :for="'secondary-'+action.id"></label>
+                  <input x-show="action.secondary" :id="'secondary-'+action.id" x-model="action.secondaryValue">
+                </div>
+              </template>
+            </div>
+            <button class="btn compact" x-show="action.name==='Send form results'" @click="editResults(action)">Configure</button>
+            <button class="icon-action" aria-label="Remove action" @click="selectedActions.splice(index,1)"><i data-lucide="trash-2"></i></button>
+          </div>
+        </template>
+      </div>
+    </div>
+  </section>
+
+  <dialog x-ref="saveDialog" class="results-modal save-form-dialog" aria-labelledby="save-heading">
+    <form @submit.prevent="saveDraft()">
+      <div class="modal-body">
+        <h2 id="save-heading">Save form</h2>
+        <label>Contact list (optional)
+          <select x-model="pendingList">
+            <option value="">No list</option>
+            <template x-for="list in emailLists" :key="list.id">
+              <option :value="list.id" :disabled="list.dynamic" x-text="list.name+(list.dynamic?' · Dynamic':'')"></option>
+            </template>
+          </select>
+        </label>
+        <p x-show="!emailLists.length">No lists ready. <a href="/s/segments" target="_blank" rel="noopener">Manage segments</a></p>
+        <p x-show="emailLists.length">Save this draft in your browser. Saving does not send email.</p>
+        <footer>
+          <button type="button" class="btn" @click="$refs.saveDialog.close()">Cancel</button>
+          <button class="btn primary"><i data-lucide="save"></i>Save draft</button>
+        </footer>
+      </div>
+    </form>
+  </dialog>
+  {% include 'forms/install.html' %}
+  {% include 'forms/results.html' %}
+  {% include 'forms/preview.html' %}
+  <div class="save-toast" x-show="notice" role="status" x-transition><i data-lucide="circle-check"></i><span x-text="notice"></span></div>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static',filename='js/forms.js',v='install2') }}"></script>{% endblock %}

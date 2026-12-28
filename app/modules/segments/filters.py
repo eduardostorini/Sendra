@@ -5,7 +5,7 @@ from decimal import Decimal, InvalidOperation
 
 from sqlalchemy import Numeric, String, and_, cast, exists, func, or_, select
 
-from app.extensions import db
+from app.extensions import db, workspace_key
 from app.modules.companies.routes import company_members
 from app.modules.contacts.models import Contact, ContactActivity, Tag
 from .models import Membership, Segment, SegmentAttributes
@@ -125,7 +125,7 @@ def validate_rules(rules):
         if key == "segment":
             if not value.isascii() or not value.isdigit() or len(value) > 9:
                 raise ValueError("Choose a manual segment for membership.")
-            source = Segment.query.filter_by(workspace_id="default", id=int(value)).first()
+            source = Segment.query.filter_by(workspace_id=workspace_key(), id=int(value)).first()
             if not source or source.dynamic:
                 raise ValueError("Choose a manual segment for membership.")
             rule["value"] = str(source.id)

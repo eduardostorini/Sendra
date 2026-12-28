@@ -1,0 +1,23 @@
+{% extends 'layouts/base.html' %}
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static',filename='css/website.css') }}">
+<div class="wm" data-live="{{ url_for('website.live') }}">
+  <header>
+    <div><h1>Website Monitor</h1><p>Website activity in {{ current_workspace.name }}</p></div>
+    <button class="btn" id="wm-install" {% if not views %}hidden{% endif %}><i data-lucide="code-xml"></i>Installation code</button>
+  </header>
+  <section id="wm-code" {% if views %}hidden{% endif %}>
+    <div class="wm-head"><h2>Install the tracking script</h2><span id="wm-wait" {% if views %}hidden{% endif %}>Waiting for first visit</span></div>
+    <p>Place this snippet in the <code>&lt;head&gt;</code> of each page, after analytics consent. Open your site to verify the installation.</p>
+    <pre id="wm-snippet" tabindex="0">&lt;script defer src="{{ url_for('static', filename='js/website-monitor.js', _external=True) }}" data-site="{{ site.token }}" referrerpolicy="no-referrer"&gt;&lt;/script&gt;</pre>
+    <div class="wm-actions"><button class="btn primary" id="wm-copy"><i data-lucide="copy"></i>Copy code</button><span role="status" id="wm-feedback"></span></div>
+    {% if request.host.split(':')[0] in ['localhost','127.0.0.1'] or not request.is_secure %}
+    <p class="wm-warning">For an external site, open Sendra at its public HTTPS address before copying the snippet.</p>
+    {% endif %}
+    <p>Sendra stores a browser ID on the site for 90 days. A submitted Sendra form embedded on that site links earlier and future visits to the contact. Visitors with Global Privacy Control or Do Not Track enabled are skipped.</p>
+  </section>
+  <div id="wm-error" role="alert" hidden>Connection interrupted. Retrying…</div>
+  <div id="wm-live">{% include 'website/live.html' %}</div>
+</div>
+{% endblock %}
+{% block scripts %}<script defer src="{{ url_for('static',filename='js/website-dashboard.js') }}"></script>{% endblock %}

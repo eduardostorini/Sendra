@@ -1,0 +1,10 @@
+/* Twemoji country flags, CC BY 4.0. See flags-LICENSE.md. */
+@font-face {
+    font-family: "Twemoji Country Flags";
+    src: url("TwemojiCountryFlags.woff2") format("woff2");
+    font-display: swap;
+}
+.country-flag {
+    font: normal 17px/1 "Twemoji Country Flags", "Apple Color Emoji", "Noto Color Emoji", sans-serif;
+    vertical-align: middle;
+}

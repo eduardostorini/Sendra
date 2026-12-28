@@ -19,8 +19,6 @@ from app.modules.segments.models import Membership, Segment, SegmentAttributes
 
 @pytest.fixture
 def setup(monkeypatch):
-    monkeypatch.setattr("app.modules.points.routes.contacts_changed", Mock())
-    monkeypatch.setattr(tasks, "contacts_changed", Mock())
     app = create_app(TestConfig)
     app.config.update(POINTS_EVENT_TOKEN="unit-key", POINTS_WEBHOOK_URL="", SMTP_HOST="")
     with app.app_context():

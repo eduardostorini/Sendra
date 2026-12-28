@@ -2,19 +2,19 @@ from flask import Blueprint, abort, flash, redirect, render_template, request, u
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
-from app.extensions import db
+from app.extensions import db, workspace_key
 from app.modules.contacts.models import Contact
 from app.modules.contacts.services import contact_base, contact_columns, contact_page
 from app.modules.tables import query_link, suggestions
 from .filters import GROUPS, LABELS, OPERATORS, kind, validate_rules
 from .models import Membership, Segment
-from .tasks import contacts_changed, queue_build
+from .tasks import queue_build
 
 segments_bp = Blueprint("segments", __name__, url_prefix="/s/segments", template_folder="templates")
 
 
 def lists():
-    return Segment.query.filter_by(workspace_id="default")
+    return Segment.query.filter_by(workspace_id=workspace_key())
 
 
 def manual_lists():
@@ -31,7 +31,7 @@ def find_segment(segment_id, lock=False):
 def directory():
     counts = select(Membership.segment_id, func.count().label("total")).join(
         Contact, Contact.id == Membership.contact_id
-    ).where(Contact.deleted_at.is_(None), Contact.workspace_id == "default").group_by(
+    ).where(Contact.deleted_at.is_(None), Contact.workspace_id == workspace_key()).group_by(
         Membership.segment_id
     ).subquery()
     return lists().outerjoin(counts, counts.c.segment_id == Segment.id).add_columns(
@@ -150,7 +150,6 @@ def membership(segment_id):
         if not db.session.get(Membership, (segment.id, contact.id)):
             db.session.add(Membership(segment_id=segment.id, contact_id=contact.id))
     db.session.commit()
-    contacts_changed()
     return redirect(url_for("segments.detail", segment_id=segment_id))
 
 

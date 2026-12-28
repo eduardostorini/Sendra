@@ -33,6 +33,141 @@ def save(client, data, path="/s/emails/save", **extras):
     return client.post(path, data={"message": json.dumps(data), **extras})
 
 
+def test_custom_field_campaign_variables(client):
+    from app.modules.segments.models import SegmentAttributes
+    from app.modules.drip.routes import validate_steps
+    from app.modules.drip.delivery import compose
+    from types import SimpleNamespace
+
+    url = "/s/settings/custom-fields"
+    page = client.post(url, data={"label": "Código VIP 2"}, follow_redirects=True)
+    assert "{codigo_vip_2}" in page.text
+    assert "already exists" in client.post(url, data={"label": "Codigo VIP 2"}, follow_redirects=True).text
+    assert "reserved" in client.post(url, data={"label": "First name"}, follow_redirects=True).text
+    assert 'value="codigo_vip_2"' in client.get("/s/campaigns/new").text
+    assert "codigo_vip_2" in client.get("/s/drip-campaign").text
+    assert 'name="custom.codigo_vip_2"' in client.get("/s/contacts/new").text
+    person = {"email": "abel@example.org", "custom.codigo_vip_2": "VIP <A>"}
+    created = client.post("/s/contacts/new", data=person)
+    assert "VIP &lt;A&gt;" in client.get(created.location).text
+    with client.application.app_context():
+        contact = Contact.query.one()
+        key = contact.id
+        attributes = db.session.get(SegmentAttributes, key)
+        attributes.attributes = {**attributes.attributes, "owner_name":"Owner"}
+        db.session.commit()
+        step = validate_steps([dict(day=1, subject="Code {codigo_vip_2}", body="Plan {codigo_vip_2}")])[0]
+        raw = compose(SimpleNamespace(sender="Studio",address="studio@example.org"), step, contact)
+        assert BytesParser(policy=policy.default).parsebytes(raw)["Subject"] == "Code VIP <A>"
+    data = draft_data()
+    data["subject"] = "Code {codigo_vip_2|guest}"
+    data["preheader"] = "Hello {codigo_vip_2|there}"
+    data["design"]["blocks"] = [block("text", text="Plan {codigo_vip_2|none}")]
+    preview = client.post("/s/campaigns/preview", json={**data, "contact":key}).json
+    assert preview["subject"] == "Code VIP <A>" and preview["preheader"] == "Hello VIP <A>"
+    assert "Plan VIP &lt;A&gt;" in preview["html"]
+    assert client.post("/s/campaigns/preview", json=data).json["subject"] == "Code guest"
+    draft = save(client, data, "/s/campaigns/save").json
+    raw = client.get(draft["url"] + "/export/eml?contact=" + key).data
+    msg = BytesParser(policy=policy.default).parsebytes(raw)
+    assert msg["Subject"] == "Code VIP <A>" and "Plan VIP <A>" in msg.get_body(("plain",)).get_content()
+    client.post(f"/s/contacts/{key}/edit", data={"email":person["email"], "custom.codigo_vip_2":""})
+    assert client.post("/s/campaigns/preview", json={**data, "contact":key}).json["subject"] == "Code guest"
+    with client.application.app_context():
+        assert db.session.get(SegmentAttributes, key).attributes == {"owner_name":"Owner"}
+    space = client.post("/s/settings/workspaces", data={"name":"Second"}, headers={"Accept":"application/json"}).json
+    client.post("/s/settings/workspaces/switch", data={"workspace_id":space["id"]})
+    assert "codigo_vip_2" not in client.get("/s/campaigns/new").text
+    assert client.post("/s/campaigns/preview", json={**data, "contact":key}).status_code == 404
+    assert client.post(url, data={"label":"Código VIP 2"}, follow_redirects=True).text.count("Field added.") == 1
+
+
+def test_campaign_test_email(client, monkeypatch):
+    from app.modules.emails import delivery
+    from app.modules.emails.models import CampaignDelivery
+
+    messages = []
+    monkeypatch.setattr(delivery, "send_smtp", messages.append)
+    saved = save(client, dict(draft_data(), subject="Hello {first_name}"), "/s/campaigns/save",
+                 attachments=(BytesIO(b"test"), "sample.txt")).json
+    assert 'id="send-test"' in client.get(saved["url"]).text
+    path = saved["url"] + "/send-test"
+    data = dict(email="tester@example.org", revision=saved["revision"])
+    client.application.config["SMTP_HOST"] = ""
+    assert client.post(path, data=data).status_code == 503
+    client.application.config["SMTP_HOST"] = "smtp.example.org"
+    assert client.post(path, data=dict(data, email="bad")).status_code == 400
+    assert client.post(path, data=dict(data, revision=0)).status_code == 409
+    assert client.post(path, data=data).status_code == 200
+    raw, = messages
+    message = BytesParser(policy=policy.default).parsebytes(raw)
+    assert message["To"] == data["email"] and "Bcc" not in message
+    assert message["Subject"] == "Hello Alex"
+    assert next(message.iter_attachments()).get_payload(decode=True) == b"test"
+    with client.application.app_context():
+        assert CampaignDelivery.query.count() == 0
+
+
+def test_campaign_list_delivery(client, monkeypatch):
+    from app.modules.emails import delivery
+    from app.modules.segments.models import Membership, Segment, SegmentAttributes
+
+    client.post("/s/settings/custom-fields", data={"label":"Plan code"})
+    saved = save(client, dict(draft_data(), subject="Welcome to {plan_code|our list}"), "/s/campaigns/save").json
+    with client.application.app_context():
+        segment = Segment(name="Newsletter")
+        db.session.add(segment)
+        db.session.flush()
+        for status in ["Subscribed", "Blocked", "Unsubscribed"]:
+            contact = Contact(email=status.lower()+"@example.org", subscription_status=status)
+            db.session.add(contact)
+            db.session.flush()
+            db.session.add(SegmentAttributes(contact_id=contact.id, attributes={"plan_code":"Gold"}))
+            db.session.add(Membership(segment_id=segment.id, contact_id=contact.id))
+        data = dict(segment=segment.id, revision=saved["revision"])
+        db.session.commit()
+    assert "Newsletter" in client.get(saved["url"]).text
+    url = saved["url"] + "/send-list"
+    client.application.config["SMTP_HOST"] = ""
+    review = client.post(url, data=data).json
+    assert review["count"] == 1 and "SMTP" in review["problem"]
+    client.application.config["SMTP_HOST"] = "mock"
+    jobs, messages = [], []
+    monkeypatch.setattr(delivery.deliver_list, "delay", jobs.append)
+    monkeypatch.setattr(delivery, "send_smtp", messages.append)
+    assert client.post(url, data={**data, "confirmation": "stale"}).status_code == 409
+    assert not jobs
+    data["confirmation"] = review["confirmation"]
+    assert client.post(url, data=data).status_code == 202
+    assert client.post(url, data=data).status_code == 400
+    with client.application.app_context():
+        delivery.deliver_list.run(jobs[0])
+        delivery.deliver_list.run(jobs[0])
+    assert len(messages) == 1 and b"To: subscribed@example.org" in messages[0]
+    assert b"Subject: Welcome to Gold" in messages[0]
+
+
+def test_campaign_builder_and_separate_drafts(client):
+    library = client.get("/s/campaigns")
+    assert library.status_code == 200 and '/s/campaigns/new' in library.text
+    editor = client.get("/s/campaigns/new?template=welcome").text
+    for label in ("Advanced", "Custom headers", "Attachments", "Other information"):
+        assert label in editor
+    assert 'name="include_unsubscribed" role="switch" checked' not in editor
+    data = draft_data()
+    data["internal_name"] = "Campaign draft only"
+    response = save(client, data, "/s/campaigns/save", attachments=(BytesIO(b"sample"), "notes.txt"))
+    assert response.status_code == 200
+    saved = response.json
+    assert saved["url"].startswith("/s/campaigns/")
+    assert client.get(saved["attachments"][0]["url"]).data == b"sample"
+    assert data["internal_name"] in client.get("/s/campaigns").text
+    assert data["internal_name"] not in client.get("/s/emails").text
+    assert client.get(saved["url"].replace("/campaigns/", "/emails/")).status_code == 404
+    assert client.get(saved["export"]).status_code == 200
+    assert client.post(saved["url"] + "/duplicate").location.startswith("/s/campaigns/")
+
+
 def test_templates_and_blocks(client):
     library = client.get("/s/emails")
     assert library.status_code == 200 and "/s/emails/new" in library.text

@@ -23,6 +23,27 @@ def pipeline(client, name):
     return Pipeline.query.filter_by(name=name).one()
 
 
+def test_dashboard_deal_funnel(client):
+    sales = pipeline(client, "Sales")
+    partner = pipeline(client, "Partner")
+    partner.currency = "EUR"
+    db.session.add_all([
+        Deal(name="First", stage=sales.stages[0], amount=1000),
+        Deal(name="Second", stage=sales.stages[0], amount=250),
+        Deal(name="Won", stage=sales.stages[2], amount=625),
+        Deal(name="Separate", stage=partner.stages[0], amount=99),
+        Pipeline(name="Private pipeline", workspace_id="other"),
+    ])
+    db.session.commit()
+    page = client.get("/s/dashboard").text.split('id="deal-funnel"')[1]
+    assert page.index("Intro") < page.index("Proposal") < page.index("Signed")
+    assert "2 deals" in page and "BRL 1,250.00" in page and "BRL 0.00" in page
+    assert "BRL 625.00" in page and "width:50%" in page
+    assert "Private pipeline" not in page and "EUR 99.00" not in page
+    other = client.get(f"/s/dashboard?pipeline={partner.id}").text.split('id="deal-funnel"')[1]
+    assert "EUR 99.00" in other and "BRL" not in other
+
+
 def test_deal_contacts_notes_and_edit(client):
     assert client.get("/s/deals").status_code == 200
     sales = pipeline(client, "Sales")
@@ -45,11 +66,16 @@ def test_deal_contacts_notes_and_edit(client):
     url = f"/s/deals/{deal.id}"
     assert "Renewal" in client.get(f"/s/contacts/{ada.id}").text
     assert "Renewal" in client.get("/s/deals?q=Acme").text
+    board = client.get(f"/s/deals?pipeline={sales.id}").text
+    assert 'name="owner"' not in board and "Owner · Sam" not in board
     page = client.post(url + "/notes", data={"body": "Follow up tomorrow"}, follow_redirects=True)
     assert "Follow up tomorrow" in page.text and ContactNote.query.count() == 1
     db.session.expire_all()
     data.update(revision=deal.revision, contact_ids=[other.id], name="New term")
+    data.pop("owner")
     edited = client.post(url + "/edit", data=data, follow_redirects=True)
+    db.session.refresh(deal)
+    assert deal.owner == "Sam"
     assert "New term" in edited.text and "Call on Friday" not in edited.text
     assert "joe@example.org" in edited.text and "Follow up tomorrow" in edited.text
 
@@ -76,9 +102,12 @@ def test_move_and_manage_stages(client):
     client.post(path, data=settings)
     db.session.expire_all()
     assert len(sales.stages) == 3
-    settings.update(stage_id=[signed.id, proposal.id, ""], stage_name=["Sold", "Proposal", "Review"],
+    settings.update(currency="EUR", stage_id=[signed.id, proposal.id, ""], stage_name=["Sold", "Proposal", "Review"],
                     outcome=["won", "open", "open"])
-    client.post(path, data=settings)
+    board = client.post(path, data=settings, follow_redirects=True).text
     db.session.expire_all()
+    assert sales.currency == "EUR" and partner.currency == "BRL"
+    assert '<b class="tile-amount">EUR 42.00</b>' in board
+    assert 'data-currency="EUR"' in board and "BRL 42.00" not in board
     assert [stage.name for stage in sales.stages] == ["Sold", "Proposal", "Review"]
     assert deal.stage.name == "Sold"

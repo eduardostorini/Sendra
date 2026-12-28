@@ -1,0 +1,150 @@
+{% extends 'layouts/base.html' %}
+{% macro number(value) %}{{ '{:,}'.format(value) }}{% endmacro %}
+{% macro card(label, value, icon, color, href) %}
+  <a class="score" href="{{ href }}" style="--tone:{{ color }}">
+    <span><i data-lucide="{{ icon }}"></i>{{ label }}</span>
+    <strong>{{ number(value) }}</strong>
+    <small>{{ caller() }}</small>
+  </a>
+{% endmacro %}
+{% macro field_list(fields) %}
+  <dl class="field-list">
+    {% for label, count, amount in fields %}
+      <div>
+        <dt>{{ label }}</dt>
+        <dd>
+          <b>{{ number(count) }}</b>
+          <progress max="{{ total }}" value="{{ count }}" aria-label="{{ label }}"></progress>
+          <small>{{ '%.1f'|format(100 * count / total) }}%</small>
+        </dd>
+        {% if amount is not none %}<dd class="field-sum">Sum: <b>{{ '{:,f}'.format(amount.normalize()) }}</b></dd>{% endif %}
+      </div>
+    {% endfor %}
+  </dl>
+{% endmacro %}
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}">
+<div class="overview">
+  <header>
+    <div><h1>Dashboard</h1><p>{{ current_workspace.name }} · Overview</p></div>
+    <a class="btn primary" href="/s/contacts/import"><i data-lucide="upload"></i>Import contacts</a>
+  </header>
+  <div class="scores">
+    {% call card('Total contacts', total, 'users', 'var(--orange)', '/s/contacts') %}
+      +{{ number(series|sum(attribute=1)) }} {{ 'today' if days == 1 else 'in the last ' ~ days ~ ' days' }}
+    {% endcall %}
+    {% call card('Valid emails', quality[0][1], 'mail-check', '#10a580', '/s/settings/email-validation') %}
+      {{ number(quality[1][1]) }} unverified
+    {% endcall %}
+    {% call card('Subscribers', subscribed, 'user-check', '#8570df', '/s/contacts') %}
+      {{ '%.1f%% of contacts'|format(100 * subscribed / total) if total else 'No contacts yet' }}
+    {% endcall %}
+    {% call card('Open deals', deals|sum(attribute=1), 'handshake', '#4084dc', '/s/deals') %}
+      {% for currency, count, amount in deals %}{{ currency }} {{ '{:,.2f}'.format(amount) }}{{ ' · ' if not loop.last }}{% else %}No open opportunities{% endfor %}
+    {% endcall %}
+  </div>
+  <div class="charts">
+    <section>
+      <header>
+        <h2>New contacts</h2>
+        <nav aria-label="Contact growth period">
+          {% for d in [1,7,30,90] %}
+            <a href="{{ url_for('dashboard', days=d, pipeline=funnel.pipeline.id if funnel else none) }}" {{ 'aria-current=page' if days == d }}>{{ 'Today' if d == 1 else d|string ~ 'D' }}</a>
+          {% endfor %}
+        </nav>
+      </header>
+      <strong>{{ number(series|sum(attribute=1)) }}</strong>
+      <small>{{ 'Hourly' if days == 1 else 'Daily' }} · {{ browser_timezone().key }}</small>
+      {% set scale = [peak, 1]|max %}
+      <div class="plot">
+        {% for tick in [1, 0.5, 0] %}
+          <div class="gridline" style="bottom:{{ tick*100 }}%"><span>{{ number((scale*tick)|round(1)) if tick == 0.5 and scale%2 else number((scale*tick)|int) }}</span></div>
+        {% endfor %}
+        {% for label, count in series %}
+          <div class="bucket" tabindex="0" aria-label="{{ label }} · {{ number(count) }}">
+            <i style="height:{{ 100*count/scale }}%"></i>
+            {% if loop.first or loop.last or loop.index0 % (series|length // 4) == 0 and loop.index0 < series|length - 2 %}
+              <small>{{ label }}</small>
+            {% endif %}
+          </div>
+        {% endfor %}
+      </div>
+    </section>
+    <section>
+      <header><h2>Email quality</h2><a href="/s/settings/email-validation">Validation <i data-lucide="arrow-up-right"></i></a></header>
+      {% set valid = 100 * quality[0][1] / total if total else 0 %}
+      {% set known = 100 * (total - quality[2][1]) / total if total else 0 %}
+      <div class="ring" style="--valid:{{ valid }}%;--known:{{ known }}%">
+        <div class="{{ 'empty-ring' if not total }}"><b>{{ '%.2f%%'|format(valid) if total else '—' }}</b><small>Valid</small></div>
+      </div>
+      {% for label, count, color in quality %}
+        <div class="legend"><i style="background:{{ color }}"></i>{{ label }}<b>{{ number(count) }}</b></div>
+      {% endfor %}
+    </section>
+  </div>
+  {% if field_rows %}
+  <section class="field-summary">
+    <header><h2>Contact field summary</h2><a href="/s/contacts">View contacts <i data-lucide="arrow-up-right"></i></a></header>
+    <p>Contacts with a value in each field, out of {{ number(total) }} contacts in this workspace. Numeric totals include one value per contact.</p>
+    {{ field_list(field_rows[:8]) }}
+    {% if field_rows|length > 8 %}
+      <details>
+        <summary>{{ field_rows|length - 8 }} more fields</summary>
+        {{ field_list(field_rows[8:]) }}
+      </details>
+    {% endif %}
+  </section>
+  {% endif %}
+  <div class="charts lower">
+    {% for heading, rows in rankings if rows %}
+    <section>
+      <header><h2>{{ heading }}</h2></header>
+      {% for label, count in rows %}
+        <div class="domain"><span title="{{ label }}">{{ label }}</span><div><i style="width:{{ 100 * count / rows[0][1] }}%"></i></div><b>{{ number(count) }}</b></div>
+      {% endfor %}
+    </section>
+    {% else %}
+    <section><header><h2>Top email domains</h2></header><p>No contacts yet.</p></section>
+    {% endfor %}
+    <section>
+      <header><h2>Recent imports</h2><a href="/s/contacts?tab=imports">History <i data-lucide="arrow-up-right"></i></a></header>
+      {% for job in imports %}
+        <div class="job"><span title="{{ job.file_name }}">{{ job.file_name }}</span>
+          <small>{{ (job.created_at|browser_time).strftime('%b %d') }}</small>
+          <b class="{{ job.status|lower }}">{{ job.status }}</b>
+        </div>
+      {% else %}<p>No imports yet.</p>{% endfor %}
+    </section>
+  </div>
+  <section id="deal-funnel">
+    <header>
+      <h2>Deal funnel</h2>
+      {% if funnel %}
+      <div class="funnel-controls">
+        {% if funnel.pipelines|length > 1 %}
+          <select aria-label="Deal pipeline" onchange="location.href=this.value">
+            {% for item in funnel.pipelines %}
+              <option value="{{ url_for('dashboard', days=days, pipeline=item.id, _anchor='deal-funnel') }}" {{ 'selected' if item.id == funnel.pipeline.id }}>{{ item.name }}</option>
+            {% endfor %}
+          </select>
+        {% else %}<b>{{ funnel.pipeline.name }}</b>{% endif %}
+        <a href="{{ url_for('deals.board', pipeline=funnel.pipeline.id) }}">View pipeline <i data-lucide="arrow-up-right"></i></a>
+      </div>
+      {% endif %}
+    </header>
+    {% if funnel %}
+      <p>Current deals by stage · {{ 'Width by value' if funnel.peak else 'Width by deal count' }}</p>
+      {% for stage in funnel.stages %}
+        {% set width = 100 * stage.amount / funnel.peak if funnel.peak else 100 * stage.count_deals / (funnel.max_count or 1) %}
+        <div class="funnel-row {{ stage.outcome }}">
+          <div><b>{{ stage.name }}</b><small>{{ number(stage.count_deals) }} {{ 'deal' if stage.count_deals == 1 else 'deals' }}</small></div>
+          <div class="funnel-track" aria-hidden="true"><i style="width:{{ width }}%"></i></div>
+          <b>{{ stage.amount|deal_amount(funnel.pipeline.currency) }}</b>
+        </div>
+      {% endfor %}
+    {% else %}
+      <p><a href="{{ url_for('deals.board') }}">Create a pipeline</a> to see your deals by stage.</p>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

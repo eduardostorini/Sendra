@@ -7,4 +7,8 @@
       {{ targets[target] }} · {{ i.settings.get('linked',0) }} linked
     </a>
   {% elif target %}Segment unavailable{% else %}—{% endif %}
-</td><td><span class="status status-{{ i.status|lower }}">{{ i.status }}</span></td><td>{{ i.created_at.strftime('%b %d, %Y %H:%M') }}</td></tr>{% endfor %}</tbody></table></div>{% else %}<div class="empty-state"><div class="empty-illustration"><i data-lucide="file-up"></i></div><h2>No imports yet</h2><p>Your completed and in-progress imports will appear here.</p><a class="btn primary" href="{{ url_for('contacts.import_contacts') }}">Import contacts</a></div>{% endif %}</div>{% endblock %}
+</td><td><span class="status status-{{ i.status|lower }}">{{ i.status }}</span>
+  {% if i.status in ('Mapping', 'Pending', 'Processing') %}
+    <a class="btn compact" href="{{ url_for('contacts.import_contacts', job_id=i.id) }}">{{ 'Resume' if i.status == 'Mapping' else 'View progress' }}</a>
+  {% endif %}
+</td><td>{{ (i.created_at|browser_time).strftime('%b %d, %Y %H:%M') }}</td></tr>{% endfor %}</tbody></table></div>{% else %}<div class="empty-state"><div class="empty-illustration"><i data-lucide="file-up"></i></div><h2>No imports yet</h2><p>Your completed and in-progress imports will appear here.</p><a class="btn primary" href="{{ url_for('contacts.import_contacts') }}">Import contacts</a></div>{% endif %}</div>{% endblock %}

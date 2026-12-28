@@ -27,7 +27,7 @@
     {% endfor %}
     {% if busy %}<p role="status">Updating in the background. The last saved list stays available until the worker finishes.</p>
     {% elif segment.status=='Failed' %}<p role="alert">Could not update this list. Check the worker and select Rebuild to retry.</p>
-    {% elif segment.refreshed_at %}<p>Last built {{ segment.refreshed_at.strftime('%b %d, %Y at %H:%M UTC') }}</p>{% endif %}
+    {% elif segment.refreshed_at %}<p>Last built {{ (segment.refreshed_at|browser_time).strftime('%b %d, %Y at %H:%M %Z') }}</p>{% endif %}
   </div>
 {% endif %}
 <section class="data-card">

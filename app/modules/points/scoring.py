@@ -143,7 +143,7 @@ def score(session, events):
         c.id: c
         for c in session.scalars(
             select(Contact)
-            .where(Contact.id.in_(ids), Contact.workspace_id == "default", Contact.deleted_at.is_(None))
+            .where(Contact.id.in_(ids), Contact.deleted_at.is_(None))
             .order_by(Contact.id)
             .with_for_update(key_share=True)
             .execution_options(populate_existing=True)

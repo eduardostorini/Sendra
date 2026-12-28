@@ -1,5 +1,6 @@
 """Audience choices shared by upload, preview, confirmation and Celery."""
 
+from app.extensions import workspace_key
 from app.modules.segments.models import Segment
 
 
@@ -24,12 +25,12 @@ def import_options(form, previous=None):
         name = form.get("new_segment", previous.get("new_segment", "")).strip()
         if not name or len(name) > 120:
             raise ValueError("Enter a segment name up to 120 characters.")
-        if Segment.query.filter_by(workspace_id="default", name=name).first():
+        if Segment.query.filter_by(workspace_id=workspace_key(), name=name).first():
             raise ValueError("This segment already exists. Select it or choose another name.")
         target = ""
     if target:
         if not target.isascii() or not target.isdigit() or len(target) > 9 or not Segment.query.filter_by(
-            workspace_id="default", id=int(target), revision=0
+            workspace_id=workspace_key(), id=int(target), revision=0
         ).first():
             raise ValueError("Choose an existing manual segment.")
     return {"segment_id": int(target) if target else None, "new_segment": name, "contact_type": status}

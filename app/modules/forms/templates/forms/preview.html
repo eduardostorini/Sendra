@@ -1,0 +1,80 @@
+<template x-if="preview">
+  <aside class="preview-panel" x-ref="panel" @keydown.escape.window="preview=false">
+    <header>
+      <b>Form preview</b>
+      <button aria-label="Close preview" @click="preview=false"><i data-lucide="x"></i></button>
+    </header>
+    <div :class="{'minimal-form':style==='minimal'}" :style="style==='custom' ? customCss : ''">
+      <div role="status" x-show="completed">
+        <strong x-show="submit==='message'||submit==='hide'" x-text="message"></strong>
+        <p x-show="submit==='redirect'" x-text="'Redirect URL · '+redirectUrl"></p>
+        <p x-show="submit==='remain'">Submitted</p>
+        <button class="btn compact" @click="openPreview()">Restart preview</button>
+      </div>
+      <div x-show="!completed || submit==='remain'">
+        <h2 x-text="name || 'Untitled form'"></h2>
+        <p x-text="description"></p>
+        <datalist id="company-names">
+          <template x-for="company in companies"><option :value="company"></option></template>
+        </datalist>
+        <template x-for="(group,i) in pages" :key="i">
+          <form x-show="page===i" @submit.prevent="advance()">
+            <template x-for="field in group" :key="field.id">
+              <div class="sample">
+                <label :for="'answer-'+field.id" x-show="field.inputType!=='hidden'"
+                       x-text="(field.label || field.name)+(field.required?' *':'')"></label>
+                <template x-if="field.inputType==='description'"><p x-text="field.placeholder"></p></template>
+                <template x-if="field.inputType==='html'">
+                  <iframe sandbox referrerpolicy="no-referrer" title="HTML area"
+                    :srcdoc="`<meta http-equiv='Content-Security-Policy' content=&quot;default-src 'none'; style-src 'unsafe-inline'&quot;>`+field.placeholder"></iframe>
+                </template>
+                <template x-if="field.inputType==='textarea'">
+                  <textarea :id="'answer-'+field.id" rows="4" :required="field.required" :placeholder="field.placeholder"></textarea>
+                </template>
+                <template x-if="['select','country','rating'].includes(field.inputType)">
+                  <select :id="'answer-'+field.id" :required="field.required">
+                    <option value="" x-text="field.placeholder || 'Select…'"></option>
+                    <template x-for="(choice,n) in field.inputType==='rating' ? ['★','★★','★★★','★★★★','★★★★★'] : choices(field)" :key="n">
+                      <option x-text="choice" :value="choice"></option>
+                    </template>
+                  </select>
+                </template>
+                <template x-if="['radio','checkbox'].includes(field.inputType)">
+                  <div x-data="{answers:[]}" role="group" :aria-label="field.label">
+                    <template x-for="(choice,n) in choices(field)" :key="n">
+                      <label class="choice">
+                        <input :type="field.inputType" :name="'choice-'+field.id" :value="choice"
+                          :required="field.required && (field.inputType==='radio'||!answers.length)"
+                          @change="answers=Array.from($el.closest('[role=group]').querySelectorAll('input:checked'))">
+                        <span x-text="choice"></span>
+                      </label>
+                    </template>
+                  </div>
+                </template>
+                <template x-if="field.inputType==='captcha'">
+                  <label><span x-text="challenge+' + 3 = ?'"></span>
+                    <input required inputmode="numeric" :pattern="String(challenge+3)">
+                  </label>
+                </template>
+                <template x-if="field.inputType==='company'">
+                  <input :id="'answer-'+field.id" list="company-names" :placeholder="field.placeholder"
+                         :required="field.required" @input.debounce.250ms="lookup($event.target.value)">
+                </template>
+                <template x-if="!['description','html','textarea','select','country','rating','radio','checkbox','captcha','company'].includes(field.inputType)">
+                  <input :id="'answer-'+field.id" :type="field.inputType" :placeholder="field.placeholder"
+                         :required="field.required" :min="field.min" :max="field.max"
+                         :value="field.inputType==='hidden' ? field.placeholder : ''">
+                </template>
+                <small x-show="field.inputType!=='hidden'" x-text="field.help"></small>
+              </div>
+            </template>
+            <footer>
+              <button class="btn" type="button" x-show="page>0" @click="page--">Back</button>
+              <button class="btn primary" x-text="page < pages.length-1 ? 'Next' : submitLabel.trim() || 'Submit'"></button>
+            </footer>
+          </form>
+        </template>
+      </div>
+    </div>
+  </aside>
+</template>

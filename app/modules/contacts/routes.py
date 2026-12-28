@@ -2,16 +2,17 @@ import csv, hashlib, io, json
 from datetime import datetime, timezone
 from flask import Blueprint, Response, flash, jsonify, redirect, render_template, request, url_for
 from sqlalchemy.exc import IntegrityError
-from app.extensions import db
-from app.modules.segments.routes import manual_lists
+from app.extensions import db, workspace_key
+from app.settings import browser_time
+from app.modules.segments.routes import lists as workspace_segments, manual_lists
 from app.modules.segments.models import Membership, Segment
 from .import_options import CONTACT_TYPES, can_reuse, import_options
-from app.modules.segments.tasks import contacts_changed
 from .imports import FIELDS, fail_import, preview, reserve_import, upload_path
+from .custom_fields import contact_fields, definitions
 from .tasks import process_import, validate_contact_email
 from .email_validation import finish_check, last_check, pending
 from kombu.exceptions import OperationalError
-from .models import Contact, ContactActivity, ContactImport, ContactNote
+from .models import Contact, ContactActivity, ContactImport, ContactNote, GlobalSuppression
 from app.modules.deals.routes import contact_deals
 from app.modules.companies.routes import company_key_for
 from .services import LIFECYCLE_STATUSES, contact_base, contact_columns, contact_page, contact_query, metrics, save_contact, soft_delete
@@ -33,7 +34,8 @@ def list_contacts():
     pagination = contact_page(request.args)
     template = "contacts/_table.html" if request.headers.get("HX-Request") else "contacts/list.html"
     return render_template(template, contacts=pagination.items, pagination=pagination,
-                           metrics=metrics(), active="contacts", link=query_link)
+                           metrics=metrics(), active="contacts", link=query_link,
+                           segment_options=workspace_segments().with_entities(Segment.id, Segment.name).order_by(Segment.name).all())
 
 
 @contacts_bp.get("/suggestions")
@@ -45,12 +47,16 @@ def contact_suggestions():
 def create():
     if request.method == "POST":
         try:
-            contact = save_contact(request.form.to_dict()); flash("Contact created successfully.", "success")
+            contact = save_contact(request.form.to_dict())
+            if contact.subscription_status == "Blacklisted":
+                flash("Contact saved as Blacklisted. Email delivery is blocked.", "success")
+            else:
+                flash("Contact created successfully.", "success")
             if request.form.get("save_another"): return redirect(url_for("contacts.create"))
             return redirect(url_for("contacts.detail", contact_id=contact.id))
         except (ValueError, IntegrityError) as exc:
             db.session.rollback(); flash(str(exc), "error")
-    return render_template("contacts/form.html", contact=None, active="contacts")
+    return render_template("contacts/form.html", contact=None, active="contacts", **contact_fields(None))
 
 
 @contacts_bp.get("/<contact_id>")
@@ -68,7 +74,7 @@ def detail(contact_id):
     from ..points.routes import contact_points
     return render_template("contacts/detail.html", contact=contact, point_info=contact_points(contact), active="contacts",
                            check=check, checking=pending(check), company_key=company_key_for(contact),
-                           memberships=memberships, notes=notes, related_deals=contact_deals(contact))
+                           memberships=memberships, notes=notes, related_deals=contact_deals(contact), **contact_fields(contact))
 
 
 @contacts_bp.post("/<contact_id>/lifecycle-status")
@@ -78,6 +84,12 @@ def update_lifecycle(contact_id):
     as_json = request.accept_mimetypes.best == "application/json"
     status = request.form.get("lifecycle_status")
     previous = contact.lifecycle_status
+    if status == "Subscriber" and GlobalSuppression.matches(contact.email):
+        message = "This address is on the global blacklist and cannot be a subscriber."
+        if as_json:
+            return jsonify(message=message), 400
+        flash(message, "error")
+        return redirect(target, 303)
     if contact.deleted_at or status not in LIFECYCLE_STATUSES:
         message = "Restore this contact first." if contact.deleted_at else "Choose a valid lifecycle status."
         if as_json:
@@ -96,9 +108,8 @@ def update_lifecycle(contact_id):
         db.session.add(event)
         db.session.flush()
         result["description"] = event.description
-        result["timestamp"] = event.created_at.strftime("%b %d, %Y at %H:%M")
+        result["timestamp"] = browser_time(event.created_at).strftime("%b %d, %Y at %H:%M")
         db.session.commit()
-        contacts_changed()
     if as_json:
         return jsonify(result)
     return redirect(target, 303)
@@ -155,9 +166,15 @@ def email_validation_status(contact_id):
 def edit(contact_id):
     contact = db.get_or_404(Contact, contact_id)
     if request.method == "POST":
-        try: save_contact(request.form.to_dict(), contact); flash("Contact updated successfully.", "success"); return redirect(url_for("contacts.detail", contact_id=contact.id))
+        try:
+            save_contact(request.form.to_dict(), contact)
+            if contact.subscription_status == "Blacklisted":
+                flash("Contact saved as Blacklisted. Email delivery is blocked.", "success")
+            else:
+                flash("Contact updated successfully.", "success")
+            return redirect(url_for("contacts.detail", contact_id=contact.id))
         except ValueError as exc: db.session.rollback(); flash(str(exc), "error")
-    return render_template("contacts/form.html", contact=contact, active="contacts")
+    return render_template("contacts/form.html", contact=contact, active="contacts", **contact_fields(contact))
 
 
 @contacts_bp.post("/<contact_id>/favorite")
@@ -173,7 +190,7 @@ def delete(contact_id):
 
 @contacts_bp.post("/<contact_id>/restore")
 def restore(contact_id):
-    c = db.get_or_404(Contact, contact_id); c.deleted_at = None; db.session.add(ContactActivity(contact_id=c.id, type="restored", description="Contact restored")); db.session.commit(); contacts_changed(); flash("Contact restored.", "success"); return redirect(url_for("contacts.detail", contact_id=c.id))
+    c = db.get_or_404(Contact, contact_id); c.deleted_at = None; db.session.add(ContactActivity(contact_id=c.id, type="restored", description="Contact restored")); db.session.commit(); flash("Contact restored.", "success"); return redirect(url_for("contacts.detail", contact_id=c.id))
 
 
 @contacts_bp.post("/bulk")
@@ -182,7 +199,7 @@ def bulk():
     query = Contact.query.filter(Contact.id.in_(ids))
     if "segment_id" in request.form:
         segment = Segment.query.filter_by(
-            id=request.form.get("segment_id", type=int), workspace_id="default"
+            id=request.form.get("segment_id", type=int), workspace_id=workspace_key()
         ).first_or_404()
         if action not in {"favorite", "unsubscribe"}:
             return "Unsupported segment action.", 400
@@ -195,7 +212,6 @@ def bulk():
             db.session.add(ContactActivity(contact_id=c.id, type="unsubscribed", description="Unsubscribed from email"))
         elif action == "favorite": c.favorite = True
     db.session.commit()
-    contacts_changed()
     flash(f"{len(contacts)} contacts updated.", "success"); return redirect(request.referrer or url_for("contacts.list_contacts"))
 
 
@@ -213,10 +229,13 @@ def export_file():
 @contacts_bp.route("/import", methods=["GET", "POST"])
 def import_contacts():
     if request.method == "GET":
-        latest = ContactImport.query.filter(ContactImport.status.in_(["Pending", "Processing", "Mapping"])).order_by(ContactImport.created_at.desc()).first()
-        return render_template("contacts/import.html", active="contacts", latest=latest, segments=manual_lists(), types=CONTACT_TYPES,
-                               selected_segment_id=request.args.get("segment_id", type=int),
-                               draft=latest if latest and latest.status == "Mapping" else None)
+        # Only a specific history entry can resume an upload.
+        job_id = request.args.get("job_id")
+        job = None
+        if job_id:
+            job = ContactImport.query.filter_by(id=job_id, workspace_id=workspace_key()).first_or_404()
+        return render_template("contacts/import.html", active="contacts", job=job, segments=manual_lists(),
+                               types=CONTACT_TYPES, selected_segment_id=request.args.get("segment_id", type=int))
 
     file = request.files.get("file")
     if not file or not file.filename:
@@ -282,7 +301,7 @@ def confirm_import(job_id):
     mapping = request.form.getlist("field")
     selected = [field for field in mapping if field]
     if (len(mapping) != record.settings["width"] or "email" not in selected
-            or len(set(selected)) != len(selected) or not set(selected).issubset(FIELDS)):
+            or len(set(selected)) != len(selected) or not set(selected).issubset(set(FIELDS) | definitions().keys())):
         return jsonify(message="Map Email and choose each destination only once."), 400
     job = record.id
     try:
@@ -290,7 +309,7 @@ def confirm_import(job_id):
     except ValueError as error:
         return jsonify(message=str(error)), 400
     if not can_reuse(options) and ContactImport.query.filter_by(
-        workspace_id="default", file_hash=record.file_hash, status="Completed"
+        workspace_id=workspace_key(), file_hash=record.file_hash, status="Completed"
     ).filter((ContactImport.imported > 0) | (ContactImport.updated > 0)).first():
         return jsonify(message="This file has already been imported. Select a manual segment or a suppression status to reuse it."), 409
     if options["new_segment"]:
@@ -321,6 +340,7 @@ def import_status(job_id):
     return jsonify(name=record.file_name, status=record.status, total=record.total_records,
                    added=stats.get("added", record.imported), invalid=stats.get("invalid", record.invalid),
                    duplicates=stats.get("duplicates", record.duplicates), linked=stats.get("linked", 0),
+                   blacklisted=stats.get("blacklisted", record.blacklisted),
                    contact_type=stats.get("contact_type", "keep"), updated=stats.get("updated", record.updated),
                    processed=stats.get("processed", 0), message=stats.get("message", ""))
 

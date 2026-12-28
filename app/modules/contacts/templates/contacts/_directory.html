@@ -3,6 +3,6 @@
 {{ controls('contacts', [('first_name','Contact'),('points','Score Point'),('email','Email'),('email_status','Email status'),('company_name','Company'),
     ('job_title','Job title'),('location','Location'),('city','City'),('country','Country'),
     ('lifecycle_status','Lifecycle status'),('created_at','Created')],
-    'created_at','segments.member_suggestions' if segment else 'contacts.contact_suggestions',link) }}
+    'created_at','segments.member_suggestions' if segment else 'contacts.contact_suggestions',link, segment_options) }}
 <div id="contacts-table" data-results>{% include 'contacts/_table.html' %}</div>
 </div>

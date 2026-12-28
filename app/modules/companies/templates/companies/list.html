@@ -1,5 +1,6 @@
 {% extends 'layouts/base.html' %}
 {% set title = 'Companies' %}
+{% from 'partials/directory.html' import location %}
 {% block content %}
 <div class="page-heading">
   <div>
@@ -56,8 +57,8 @@
             </td>
             <td><a href="{{ target }}" class="status status-lead">{{ row.people }}</a></td>
             <td>{{ row.industry or '—' }}</td>
-            <td>{{ row.country or '—' }}</td>
-            <td>{{ row.created.strftime('%b %d, %Y') }}</td>
+            <td>{{ location(row.country) }}</td>
+            <td>{{ (row.created|browser_time).strftime('%b %d, %Y') }}</td>
             <td><a href="{{ target }}" class="icon-btn" aria-label="View contacts at {{ row.name or row.domain }}"><i data-lucide="chevron-right"></i></a></td>
           </tr>
         {% endfor %}

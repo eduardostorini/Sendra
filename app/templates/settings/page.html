@@ -1,0 +1,145 @@
+{% extends "layouts/base.html" %}
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/settings.css', v='domains') }}">
+<div class="pref-layout">
+  {% include 'partials/settings_nav.html' %}
+  <section class="pref-content">
+    <header class="pref-heading">
+      <span><i data-lucide="{{ icon }}"></i></span>
+      <div>
+        <small>Settings &nbsp; / &nbsp; {{ group }}</small>
+        <h1>{{ title }}{% if section == 'blacklist' %}
+          {% set emails = blacklist_counts.get('email', 0) %}
+          {% set domains = blacklist_counts.get('domain', 0) %}
+          <small>· {{ '{:,}'.format(emails) }} {{ 'email' if emails == 1 else 'emails' }} · {{ '{:,}'.format(domains) }} {{ 'domain' if domains == 1 else 'domains' }}</small>
+        {% endif %}</h1>
+      </div>
+    </header>
+    {% if section == 'background-jobs' %}
+      <article class="pref-card" id="company-sync" data-url="{{ url_for('company_sync_progress') }}">
+        {% include 'settings/company_sync.html' %}
+      </article>
+      <p id="sync-offline" role="alert" hidden>Live updates unavailable. Retrying…</p>
+      <form class="pref-card" id="ignored-domains" method="post" action="{{ url_for('save_ignored_domains') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="account-head">
+          <h2><label for="free-domains">Free email domains to ignore</label></h2>
+          <span>{{ '{:,}'.format(ignored_domains|length) }} saved</span>
+        </div>
+        <p id="domain-help">Enter one domain per line. Company name sync skips these domains and their subdomains in this workspace. Changes apply on the next run.</p>
+        <textarea id="free-domains" name="domains" rows="12" spellcheck="false" autocapitalize="off"
+                  aria-describedby="domain-help" placeholder="gmail.com">{{ request.form.get('domains', ignored_domains|join('\n')) }}</textarea>
+        <footer><button type="submit" class="btn primary">Save domains</button></footer>
+      </form>
+    {% endif %}
+    {% if section != 'background-jobs' or rows %}
+    <article class="pref-card">
+      {% if section=='email-accounts' %}
+        {% include 'settings/email_accounts.html' %}
+      {% elif section=='users' %}
+        {% include 'settings/users.html' %}
+      {% elif section=='custom-fields' %}
+        {% include 'settings/custom_fields.html' %}
+      {% else %}
+      <h2>{{ heading }}</h2>
+      {% if section=='platform-settings' %}
+        <dl>
+          {% for name,value in rows %}
+            <div class="pref-row"><dt>{{ name }}</dt><dd>{{ value }}</dd></div>
+          {% endfor %}
+        </dl>
+      </article>
+      <article class="pref-card">
+        <h2>Manage workspaces</h2>
+      {% endif %}
+      {% if section in ('workspaces', 'platform-settings') %}
+        {% include 'settings/workspaces.html' %}
+      {% elif section=='blacklist' %}
+        {% include "settings/blacklist_import.html" %}
+        <form class="pref-form" method="post" action="{{ url_for('save_blacklist') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input name="value" placeholder="email@example.com or example.com" required><button class="btn primary">Add to blacklist</button>
+        </form>
+        {% for item in suppressions.items %}
+          <div class="pref-row">
+            <span><b>{{ item.value }}</b><small>{{ item.kind|title }} · {{ item.reason }}</small></span>
+            <form method="post" action="{{ url_for('delete_blacklist', item_id=item.id) }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button class="btn">Remove</button>
+            </form>
+          </div>
+        {% else %}<p>No suppressed emails or domains.</p>{% endfor %}
+        {% if suppressions.pages > 1 %}
+          <footer>
+            {% if suppressions.has_prev %}<a class="btn" href="?page={{ suppressions.prev_num }}">Previous</a>{% endif %}
+            <span>{{ suppressions.page }} / {{ suppressions.pages }}</span>
+            {% if suppressions.has_next %}<a class="btn" href="?page={{ suppressions.next_num }}">Next</a>{% endif %}
+          </footer>
+        {% endif %}
+      {% elif section=='appearance' %}
+        <div class="pref-row"><span>Dark theme</span>
+          <button class="pref-switch" role="switch" aria-label="Dark theme" :aria-checked="dark" @click="toggleTheme()"></button>
+        </div>
+        <div class="pref-row"><span>Compact sidebar</span>
+          <button class="pref-switch" role="switch" aria-label="Compact sidebar" :aria-checked="collapsed" @click="collapsed=!collapsed;saveSidebar()"></button>
+        </div>
+      {% elif rows %}
+        <dl>
+          {% for name,value in rows %}
+            <div class="pref-row">
+              <dt>{{ name }}</dt>
+              <dd>{% if value is boolean %}{{ 'Enabled' if value else 'Disabled' }}{% else %}{{ value }}{% endif %}</dd>
+            </div>
+          {% endfor %}
+        </dl>
+      {% else %}
+        <p>{{ {'sending-domains':'No sender domains in your email drafts or drip account.', 'background-jobs':'No background jobs recorded.', 'queues':'No jobs in the workspace queue.', 'system-logs':'No points runs recorded.', 'audit-logs':'No contact activity recorded.'}.get(section, 'No records.') }}</p>
+      {% endif %}
+      {% if section=='localization' %}
+        <form class="pref-form timezone-form" method="post" action="{{ url_for('save_localization') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <label for="timezone">Drip campaign time zone<small>Shared across all workspaces</small></label>
+          <select id="timezone" name="timezone" required>
+            {% for zone in timezones %}
+              <option value="{{ zone }}" {% if zone == selected_timezone %}selected{% endif %}>{{ zone|replace('_', ' ') }}</option>
+            {% endfor %}
+          </select>
+          <button class="btn primary" type="submit">Save</button>
+        </form>
+        <div class="pref-row"><span>Browser language</span><b x-text="navigator.language"></b></div>
+        <form class="pref-form timezone-form" method="post" action="{{ url_for('save_localization') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <label for="browser_timezone">Browser time zone<small>Only for this browser</small></label>
+          <select id="browser_timezone" name="browser_timezone" required>
+            <option value="auto" {% if browser_override not in timezones %}selected{% endif %}
+                    x-text="'Automatic · ' + Intl.DateTimeFormat().resolvedOptions().timeZone">Automatic</option>
+            {% for zone in timezones %}
+              <option value="{{ zone }}" {% if zone == browser_override %}selected{% endif %}>{{ zone|replace('_', ' ') }}</option>
+            {% endfor %}
+          </select>
+          <button class="btn primary" type="submit">Save</button>
+        </form>
+      {% endif %}
+      {% endif %}
+      {% set shortcuts = {
+          'data-management':('/s/contacts?tab=imports','Import history'),
+          'sending-domains':('/s/campaigns','View campaigns'), 'cron-jobs':('/s/drip-campaign','View sequences'),
+          'system-logs':('/s/points?tab=runs','View points runs'), 'audit-logs':('/s/contacts','View contacts')
+      } %}
+      {% if section in shortcuts %}
+        <footer><a class="btn" href="{{ shortcuts[section][0] }}">{{ shortcuts[section][1] }}<i data-lucide="arrow-up-right"></i></a></footer>
+      {% endif %}
+    </article>
+    {% endif %}
+    <nav class="pref-related" aria-label="More in {{ group }}">
+      {% for key,label,symbol in settings_groups.get(group, []) if key!=section %}
+        <a href="{{ settings_url(key) }}"><i data-lucide="{{ symbol }}"></i>{{ label }}<i data-lucide="chevron-right"></i></a>
+      {% endfor %}
+    </nav>
+  </section>
+</div>
+{% endblock %}
+{% block scripts %}
+  {% if section=='background-jobs' %}<script defer src="{{ url_for('static', filename='js/company_sync.js') }}"></script>{% endif %}
+  {% if section in ('workspaces','platform-settings') %}<script src="{{ url_for('static', filename='js/workspaces.js', v='totals') }}"></script>{% endif %}
+  {% if section=='blacklist' %}<script type="module" src="{{ url_for('static', filename='js/blacklist.js', v='live-import') }}"></script>{% endif %}
+{% endblock %}

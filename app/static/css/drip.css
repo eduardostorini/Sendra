@@ -1,0 +1,81 @@
+#drip {max-width:1440px;margin:auto}
+#drip h1,#drip h2,#drip p {margin:0}
+#drip h1 {font-size:27px;letter-spacing:-.8px;margin-bottom:7px}
+#drip h2 {font-size:16px;letter-spacing:-.35px}
+#drip p,#drip small {color:var(--muted);font-size:12px;line-height:1.55}
+#drip button {cursor:pointer}
+#drip button:disabled {opacity:.55;cursor:default}
+#drip [disabled] {opacity:1}
+#drip svg {height:16px;width:16px;flex:none}
+.dr-head,.dr-actions,.dr-title,.dr-vars,.dr-metrics {
+  display:flex;align-items:center;gap:10px;flex-wrap:wrap
+}
+.dr-head,.dr-title {justify-content:space-between}
+.dr-head {margin-bottom:22px}
+.dr-head select {color:var(--muted);background:var(--card);border:1px solid var(--border);font-size:12px;padding:7px 10px;border-radius:8px;max-width:78vw}
+.dr-status,.dr-day,.dr-metrics span {color:var(--orange);background:var(--soft);padding:6px 10px;font-size:11px;font-weight:650;border-radius:8px}
+#drip .dr-notice {margin-bottom:14px;border-left:3px solid var(--orange);background:var(--card);padding:12px 15px;color:var(--text)}
+#dr-editor {display:grid;grid-template-columns:minmax(300px, 2fr) minmax(380px,3fr);gap:18px;align-items:start}
+#drip fieldset {border:0;margin:0;min-width:0;padding:0}
+#drip .dr-setup,.dr-sequence,.dr-compose {
+  border:1px solid var(--border);border-radius:15px;background:var(--card);padding:22px;min-width:0;box-shadow:var(--shadow)
+}
+.dr-setup {grid-column:1/-1;display:grid;grid-template-columns:1fr 1.8fr;gap:24px}
+.dr-inputs {display:grid;gap:14px;align-content:start}
+.dr-account {border-left:1px solid var(--border);padding-left:24px}
+.dr-account .dr-title {justify-content:flex-start;margin-bottom:14px}
+.dr-account .dr-title svg {color:var(--orange)}
+.dr-account .dr-title small {margin-left:auto}
+.dr-account .dr-inputs {grid-template-columns:1fr 1.45fr .8fr}
+#drip label,#drip strong {display:block;font-size:12px;font-weight:600;min-width:0}
+#drip :is(input,textarea,.dr-setup select) {
+  margin:7px 0 0;width:100%;min-width:0;display:block;padding:11px 12px;background:var(--bg);
+  color:var(--text);border-radius:9px;border:1px solid var(--border);font:inherit;font-weight:400;font-size:13px
+}
+#drip :is(input,textarea,select):focus {outline:2px solid var(--orange);outline-offset:1px}
+#drip progress {width:100%;height:6px;accent-color:var(--orange);margin:16px 0 5px;display:block;border:0}
+#drip progress::-webkit-progress-bar {background:var(--border);border-radius:8px}
+#drip progress::-webkit-progress-value {background:var(--orange);border-radius:8px}
+.dr-title h2+small {margin-right:auto}
+.dr-metrics {margin-top:12px}
+.dr-lane {margin:18px 0;max-height:60vh;overflow:auto;padding:1px}
+.dr-step {display:flex;align-items:center;position:relative;border:1px solid var(--border);border-radius:11px;padding:4px}
+.dr-step+.dr-step {margin-top:22px}
+.dr-step+.dr-step:before {content:'';position:absolute;bottom:100%;height:23px;left:39px;border-left:2px dotted var(--border)}
+.dr-step.selected {border-color:var(--orange);background:color-mix(in srgb,var(--soft) 50%,var(--card))}
+.dr-step button {display:flex;align-items:center;gap:12px;background:transparent;border:0;color:inherit;padding:12px 8px;min-width:0;text-align:left}
+.dr-step button:first-child,.dr-copy {flex:1;min-width:0}
+.dr-copy b,.dr-copy small {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dr-copy b {font-size:13px;margin-bottom:5px}
+.dr-day {background:var(--bg);color:var(--muted);white-space:nowrap}
+.selected .dr-day {background:var(--orange);color:white}
+.dr-step svg {color:var(--muted)}
+.dr-step button:hover svg {color:var(--orange)}
+#drip .dr-compose fieldset {margin-top:16px}
+.dr-compose label {margin:0 0 16px}
+#drip textarea {resize:vertical;line-height:1.65}
+.dr-vars {gap:7px;margin:10px 0}
+.dr-vars button {
+  background:var(--soft);color:var(--orange);font:12px monospace;border:1px solid transparent;
+  padding:7px 9px;border-radius:7px
+}
+.dr-vars button:hover {border-color:currentColor}
+.dr-preview {padding:20px 0;overflow-wrap:anywhere}
+.dr-preview div {white-space:pre-wrap;line-height:1.7}
+#drip dialog {width:min(450px,94vw);padding:24px;background:var(--card);border:1px solid var(--border);color:var(--text);margin:auto;border-radius:14px}
+#drip dialog::backdrop {background:#10182870}
+#drip dialog p {margin:12px 0;overflow-wrap:anywhere}
+#drip dialog .dr-actions {justify-content:flex-end;margin-top:18px}
+@media(max-width:1160px) {
+  .dr-setup {grid-template-columns:1fr}
+  .dr-setup>.dr-inputs {grid-template-columns:1fr 1fr}
+  .dr-account {padding:0;border:0}
+  #dr-editor {grid-template-columns:minmax(240px,1fr) minmax(320px,1.5fr)}
+}
+@media(max-width:900px) {
+  #dr-editor,.dr-setup>.dr-inputs,.dr-account .dr-inputs {grid-template-columns:minmax(0,1fr)}
+  .dr-head {gap:14px}
+  .dr-lane {max-height:280px}
+  .dr-actions {gap:6px}
+  #drip .dr-setup,.dr-compose,.dr-sequence {padding:15px}
+}

@@ -1,1 +1,12 @@
-<div class="settings-menu" id="settings-menu" popover="auto"><div class="menu-head"><b>Settings</b><span>Manage your workspace</span></div>{% set groups={'General':[('Platform Settings','sliders-horizontal'),('Appearance','palette'),('Localization','languages')],'Workspace':[('Workspaces','building'),('Users','users'),('Teams','users-round'),('Roles & Permissions','shield-check')],'Data Management':[('Custom Fields','list-plus'),('Import Settings','file-up'),('Data Management','database')],'Email':[('Email Accounts','mail'),('Email Validation','mail-check'),('SMTP Settings','send'),('Sending Domains','globe-2')],'Integrations':[('Integrations','blocks'),('API Keys','key-round'),('Webhooks','webhook')],'Automation':[('Cron Jobs','clock-3'),('Background Jobs','activity'),('Queues','list-ordered')],'System':[('System Information','info'),('System Logs','scroll-text'),('Updates','refresh-cw')],'Security':[('Security Settings','shield'),('Authentication','fingerprint'),('Audit Logs','file-search')]} %}{% for group,items in groups.items() %}<section><h5>{{ group }}</h5>{% for label,icon in items %}<a href="/s/settings/{{ label|lower|replace(' & ','-')|replace(' ','-') }}"><i data-lucide="{{ icon }}"></i>{{ label }}<i data-lucide="chevron-right"></i></a>{% endfor %}</section>{% endfor %}</div>
+<div class="settings-menu" id="settings-menu" popover="auto"><div class="menu-head"><b>Settings</b><span>Manage your workspace</span></div>
+  {% for group,items in settings_groups.items() %}
+    <section>
+      <h5>{{ group }}</h5>
+      {% for key,label,icon in items %}
+        <a href="{{ settings_url(key) }}" {% if active=='settings' and title==label %}aria-current="page"{% endif %}>
+          <i data-lucide="{{ icon }}"></i>{{ label }}<i data-lucide="chevron-right"></i>
+        </a>
+      {% endfor %}
+    </section>
+  {% endfor %}
+</div>

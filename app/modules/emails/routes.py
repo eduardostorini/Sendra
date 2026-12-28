@@ -6,23 +6,24 @@ from flask import Blueprint, abort, flash, jsonify, redirect, render_template, r
 from sqlalchemy.orm.exc import StaleDataError
 from werkzeug.utils import secure_filename
 
-from app.extensions import db
-from ..contacts.models import Contact
+from app.extensions import db, workspace_key
+from ..contacts.models import Contact, GlobalSuppression
 from ..contacts.validators import normalize_email
+from ..drip.models import SendingAccount
 from ..segments.models import SegmentAttributes
 from .catalog import BLOCKS, TEMPLATES
-from .message import (FONTS, MAX_BYTES, MAX_FILES, SAMPLE, TOKENS, clean_design, clean_headers,
-                      clean_text, delivery_options, message_file, personalize, render_body)
+from .delivery import available_lists, send_list, send_test
+from .message import (FONTS, MAX_BYTES, MAX_FILES, SAMPLE, TOKENS, campaign_fields, clean_design, clean_headers,
+                      clean_text, delivery_options, message_file, personalize, recipient_values, render_body)
 from .models import EmailAttachment, EmailDraft
 
 emails_bp = Blueprint("emails", __name__, url_prefix="/s/emails", template_folder="templates")
-WORKSPACE = "default"
 SETTINGS = ("internal_name", "subject", "preheader", "from_name", "from_address", "reply_to",
             "bcc", "use_owner", "include_unsubscribed", "headers", "design")
 
 
 def drafts():
-    return EmailDraft.query.filter_by(workspace_id=WORKSPACE)
+    return EmailDraft.query.filter_by(workspace_id=workspace_key(), is_campaign=request.blueprint == "campaigns")
 
 
 def get_draft(key):
@@ -32,14 +33,14 @@ def get_draft(key):
 def get_recipient(key):
     if not key:
         return None, {}
-    contact = Contact.query.filter_by(workspace_id=WORKSPACE, id=key, deleted_at=None).first_or_404()
+    contact = Contact.query.filter_by(workspace_id=workspace_key(), id=key, deleted_at=None).first_or_404()
     extra = db.session.get(SegmentAttributes, key)
     return contact, extra.attributes if extra else {}
 
 
 def files(draft):
     return [dict(id=item.id, name=item.filename, size=item.size,
-                 url=url_for("emails.attachment", key=draft.id, file_id=item.id))
+                 url=url_for(".attachment", key=draft.id, file_id=item.id))
             for item in draft.attachments]
 
 
@@ -54,13 +55,14 @@ def library():
                        per_page=20, error_out=False)
     previews = {key: render_body(value["design"], value["preheader"], SAMPLE)
                 for key, value in TEMPLATES.items() if key != "blank"}
-    return render_template("emails/library.html", title="Emails", active="emails", templates=TEMPLATES,
+    return render_template("emails/library.html", title=request.blueprint.title(), active=request.blueprint, templates=TEMPLATES,
                            previews=previews, page=page, term=term)
 
 
 @emails_bp.get("/new")
 @emails_bp.get("/<int:key>")
 def editor(key=None):
+    accounts = SendingAccount.available()
     draft = get_draft(key) if key else None
     starter = TEMPLATES.get(request.args.get("template", "blank"))
     if not draft and not starter:
@@ -71,9 +73,44 @@ def editor(key=None):
     else:
         data = dict(from_name="", from_address="", reply_to="", bcc="", use_owner=False,
                     include_unsubscribed=False, headers=[], attachments=[], revision=0, **starter)
-    return render_template("emails/editor.html", title="Email builder", active="emails", data=data,
+    if not data["from_address"] and accounts:
+        data["from_address"] = accounts[0].address
+        data["from_name"] = data["from_name"] or accounts[0].sender
+    return render_template("emails/editor.html", title="Campaign builder" if request.blueprint == "campaigns" else "Email builder",
+                           accounts=accounts,
+                           active=request.blueprint, data=data,
                            draft=draft, blocks={kind: dict(kind=kind, **props) for kind, props in BLOCKS.items()},
-                           fonts=FONTS, tokens=TOKENS)
+                           fonts=FONTS, tokens=TOKENS, custom_fields=campaign_fields(),
+                           lists=available_lists().all() if request.blueprint == "campaigns" else [])
+
+
+@emails_bp.post("/<int:key>/send-test")
+def campaign_test(key):
+    if request.blueprint != "campaigns":
+        abort(404)
+    draft = get_draft(key)
+    if request.form.get("revision", type=int) != draft.revision:
+        return jsonify(error="Campaign changed. Reload the editor."), 409
+    try:
+        address = normalize_email(request.form.get("email"))
+    except ValueError as error:
+        return jsonify(error=str(error)), 400
+    if GlobalSuppression.matches(address):
+        return jsonify(error="This address or domain is blocked."), 400
+    return send_test(draft, address)
+
+
+@emails_bp.post("/<int:key>/send-list")
+def campaign_send(key):
+    if request.blueprint != "campaigns":
+        abort(404)
+    draft = drafts().filter_by(id=key).with_for_update().first_or_404()
+    if request.form.get("revision", type=int) != draft.revision:
+        return jsonify(error="Campaign changed. Reload the editor."), 409
+    segment = available_lists().filter_by(id=request.form.get("segment", type=int)).first()
+    if not segment:
+        return jsonify(error="Select a ready list and try again."), 400
+    return send_list(draft, segment, request.form.get("confirmation"))
 
 
 def populate(draft, data):
@@ -113,7 +150,7 @@ def update_files(draft):
 @emails_bp.post("/save")
 @emails_bp.post("/<int:key>/save")
 def save(key=None):
-    draft = get_draft(key) if key else EmailDraft(workspace_id=WORKSPACE)
+    draft = get_draft(key) if key else EmailDraft(workspace_id=workspace_key(), is_campaign=request.blueprint == "campaigns")
     try:
         payload = request.files.get("message")
         data = json.load(payload.stream) if payload else json.loads(request.form.get("message", ""))
@@ -133,9 +170,9 @@ def save(key=None):
     except ValueError as error:
         db.session.rollback()
         return jsonify(error=str(error)), 400
-    return jsonify(url=url_for("emails.editor", key=draft.id), save=url_for("emails.save", key=draft.id),
+    return jsonify(url=url_for(".editor", key=draft.id), save=url_for(".save", key=draft.id),
                    revision=draft.revision, attachments=files(draft),
-                   export=url_for("emails.export", key=draft.id, kind="html"))
+                   export=url_for(".export", key=draft.id, kind="html"))
 
 
 @emails_bp.post("/preview")
@@ -144,7 +181,7 @@ def preview():
     if not isinstance(data, dict):
         abort(400)
     contact, attributes = get_recipient(data.get("contact"))
-    values = {key: getattr(contact, key) for key in TOKENS} if contact else SAMPLE
+    values = recipient_values(contact, attributes)
     try:
         design = clean_design(data.get("design"))
         preheader = clean_text(data.get("preheader", ""))
@@ -179,7 +216,7 @@ def export(key, kind):
     contact, attributes = get_recipient(request.args.get("contact"))
     try:
         if kind == "html":
-            values = {field: getattr(contact, field) for field in TOKENS} if contact else SAMPLE
+            values = recipient_values(contact, attributes)
             content = render_body(draft.design, draft.preheader, values).encode()
         elif kind == "eml":
             content = message_file(draft, contact, attributes)
@@ -195,12 +232,13 @@ def export(key, kind):
 @emails_bp.post("/<int:key>/duplicate")
 def duplicate(key):
     original = get_draft(key)
-    copy = EmailDraft(**{field: deepcopy(getattr(original, field)) for field in SETTINGS})
+    copy = EmailDraft(workspace_id=original.workspace_id, is_campaign=original.is_campaign,
+                      **{field: deepcopy(getattr(original, field)) for field in SETTINGS})
     copy.internal_name = original.internal_name[:173] + " (copy)"
     copy.attachments = [EmailAttachment(filename=a.filename, size=a.size, content=a.content) for a in original.attachments]
     db.session.add(copy)
     db.session.commit()
-    return redirect(url_for("emails.editor", key=copy.id), 303)
+    return redirect(url_for(".editor", key=copy.id), 303)
 
 
 @emails_bp.post("/<int:key>/delete")
@@ -211,4 +249,4 @@ def delete(key):
     db.session.delete(draft)
     db.session.commit()
     flash("Draft deleted.", "success")
-    return redirect(url_for("emails.library"), 303)
+    return redirect(url_for(".library"), 303)

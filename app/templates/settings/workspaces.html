@@ -1,0 +1,47 @@
+{% set metrics = [('contacts','Contacts'), ('campaigns','Campaigns'), ('segments','Segments'), ('drip','Drip sequences')] %}
+{% macro workspace_row(workspace) %}
+  {% set current = workspace and workspace.id == current_workspace.id %}
+  {% set counts = workspace_totals.get(workspace.id, {}) if workspace else {} %}
+  <tr>
+    <td>
+      <form method="post" action="{{ url_for('save_workspace') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="section" value="{{ section }}">
+        <input type="hidden" name="workspace_id" value="{{ workspace.id if workspace else '' }}">
+        <input name="name" aria-label="Workspace name" value="{{ workspace.name if workspace else '' }}" maxlength="120" required>
+        <button class="btn">Save name</button>
+      </form>
+      <small>Created <time>{{ (workspace.created_at|browser_time).strftime('%d/%m/%Y') if workspace }}</time></small>
+    </td>
+    <td data-label="Status">
+      <span class="ws-state {{ 'is-current' if current }}">{{ 'Current' if current else 'Available' }}</span>
+    </td>
+    {% for key,label in metrics %}
+      <td data-label="{{ label }}">{{ '{:,}'.format(counts.get(key, 0)) }}</td>
+    {% endfor %}
+  </tr>
+{% endmacro %}
+<div id="workspace-forms">
+  <template>{{ workspace_row(none) }}</template>
+  <div class="workspace-table">
+    <table aria-label="Workspace overview">
+      <thead>
+        <tr>
+          <th>Workspace</th>
+          <th>Status</th>
+          {% for key,label in metrics %}<th>{{ label }}</th>{% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for workspace in workspaces %}{{ workspace_row(workspace) }}{% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <form class="pref-form" method="post" action="{{ url_for('save_workspace') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="section" value="{{ section }}">
+    <input name="name" aria-label="New workspace name" maxlength="120" placeholder="New workspace name" required>
+    <button type="submit" class="btn primary">Create workspace</button>
+  </form>
+  <output role="status" aria-live="polite"></output>
+</div>

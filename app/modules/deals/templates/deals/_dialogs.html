@@ -66,7 +66,6 @@
         <label>Amount ({{ pipeline.currency }})<input type="number" name="amount" min="0" max="99999999999999.99" step="0.01" value="{{ item.amount if item else '' }}" placeholder="0.00"></label>
         <label>Expected close date<input type="date" name="close_date" value="{{ item.close_date if item and item.close_date else '' }}"></label>
       </div>
-      <label>Deal owner<input name="owner" maxlength="120" value="{{ item.owner if item else '' }}" placeholder="Owner name"></label>
       <div class="deal-picker">
         <label>Associated contacts<input type="search" placeholder="Search by name, email or company…" autocomplete="off" data-find="{{ url_for('deals.search_contacts') }}"></label>
         <div class="matches" aria-live="polite" hidden></div>

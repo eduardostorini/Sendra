@@ -56,26 +56,19 @@ def queue_build(segment):
 
 
 @shared_task(ignore_result=True)
-def refresh_segments():
+def refresh_segments(workspace_id=None):
+    # Older producers queued one refresh per contact change with a workspace argument.
+    # The periodic sweep supersedes those messages still waiting in the broker.
+    if workspace_id is not None:
+        return
     ids = db.session.scalars(select(Segment.id).where(
-        Segment.workspace_id == "default", Segment.revision > 0
+        Segment.revision > 0
     ).order_by(Segment.id)).all()
     for key in ids:
         # Wait for an in-flight publication before scheduling a newer snapshot.
         segment = db.session.get(Segment, key, with_for_update=True, populate_existing=True)
-        if segment and segment.dynamic and segment.status != "Queued":
+        if segment and segment.dynamic and segment.status not in ("Queued", "Building"):
             queue_build(segment)
         else:
             db.session.rollback()
-
-
-def contacts_changed():
-    """Schedule work only when this workspace has dynamic lists."""
-    if db.session.scalar(select(Segment.id).where(
-        Segment.workspace_id == "default", Segment.revision > 0
-    ).limit(1)):
-        try:
-            refresh_segments.delay()
-        except Exception:
-            current_app.logger.warning("Segment refresh unavailable. Retry from Segments.")
 
