@@ -33,7 +33,7 @@ def audience(draft, segment, group_id):
         Membership.segment_id == segment.id,
         Contact.workspace_id == draft.workspace_id,
         Contact.deleted_at.is_(None),
-        Contact.email_status.notin_(["Invalid", "Bounced"]),
+        Contact.email.isnot(None), Contact.email_status.notin_(["Invalid", "Bounced"]),
         Contact.subscription_status.notin_(["Blocked", "Blacklisted"]),
         ~suppressed,
         ~select(CampaignDelivery.contact_id).where(

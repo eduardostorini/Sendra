@@ -67,13 +67,30 @@
         <label>Expected close date<input type="date" name="close_date" value="{{ item.close_date if item and item.close_date else '' }}"></label>
       </div>
       <div class="deal-picker">
-        <label>Associated contacts<input type="search" placeholder="Search by name, email or company…" autocomplete="off" data-find="{{ url_for('deals.search_contacts') }}"></label>
+        <label>Associated contacts (optional)<input type="search" placeholder="Search by name, email or company…" autocomplete="off" data-find="{{ url_for('deals.search_contacts') }}"></label>
         <div class="matches" aria-live="polite" hidden></div>
         <div class="chosen">
           {% for c in selected %}
             <span><input type="hidden" name="contact_ids" value="{{ c.id }}">{{ c.full_name }}<button type="button" aria-label="Unlink contact">×</button></span>
           {% endfor %}
         </div>
+      </div>
+      <div>
+        <button class="btn compact" type="button" data-new-contact aria-expanded="false" aria-controls="new-deal-contact">+ Create new contact</button>
+        <p data-no-contact style="margin:8px 0 0;color:var(--muted)">Leave contacts empty to save this deal without a contact.</p>
+        <fieldset id="new-deal-contact" hidden disabled style="margin:12px 0 0;padding:14px;border:1px solid var(--border);border-radius:10px;min-width:0">
+          <legend>New contact</legend>
+          <input type="hidden" name="create_contact" value="1">
+          <label>Email address<input type="email" name="new_email" required maxlength="320" autocomplete="off"></label>
+          <div class="pair" style="margin:12px 0">
+            <label>First name<input name="new_first_name" maxlength="120"></label>
+            <label>Last name<input name="new_last_name" maxlength="120"></label>
+            <label>Company<input name="new_company_name" maxlength="180"></label>
+            <label>Phone<input type="tel" name="new_phone" maxlength="60"></label>
+          </div>
+          <small>The contact will be created and linked when you save the deal.</small>
+          <p role="alert" data-contact-error hidden style="color:#dc2626"></p>
+        </fieldset>
       </div>
       <label>Description<textarea name="description" maxlength="10000" rows="3" placeholder="Scope, goals and next steps">{{ item.description if item else '' }}</textarea></label>
     </div>

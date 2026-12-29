@@ -37,7 +37,7 @@ def current_checks(now, workspace_id=None):
         activity.created_at, state.label("state"), activity.metadata_json["reason"].as_string().label("reason")
     ).select_from(Contact).outerjoin(
         latest.join(activity, latest.c.event_id == activity.id), Contact.id == activity.contact_id
-    ).where(Contact.workspace_id == (workspace_id or workspace_key()), Contact.deleted_at.is_(None)).subquery()
+    ).where(Contact.workspace_id == (workspace_id or workspace_key()), Contact.deleted_at.is_(None), Contact.email.isnot(None)).subquery()
 
 
 def filtered_checks(checks, status, term):

@@ -53,7 +53,7 @@ def footer(message, account, values, contact=None, job=None):
     parser.feed(signature)
     text = "".join(parser.parts).strip()
     if base and "unsubscribe" in options:
-        token = unsubscribe_signer().dumps([contact.id, hashlib.sha256((contact.id + contact.email).encode()).hexdigest()] if contact else [])
+        token = unsubscribe_signer().dumps([contact.id, hashlib.sha256((contact.id + contact.email).encode()).hexdigest()] if contact and contact.email else [])
         url = f"{base}/campaign-events/unsubscribe/{token}"
         if contact and not message.get("List-Unsubscribe"):
             message["List-Unsubscribe"] = "<" + url + ">"

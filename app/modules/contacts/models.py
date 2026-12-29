@@ -21,7 +21,7 @@ class Contact(db.Model):
     workspace_id = db.Column(db.String(36), nullable=False, default=workspace_key, index=True)
     first_name = db.Column(db.String(120), nullable=False, default="")
     last_name = db.Column(db.String(120), default="")
-    email = db.Column(db.String(320), nullable=False)
+    email = db.Column(db.String(320))
     secondary_email = db.Column(db.String(320))
     phone = db.Column(db.String(60)); mobile_phone = db.Column(db.String(60)); date_of_birth = db.Column(db.Date)
     company_name = db.Column(db.String(180), index=True); job_title = db.Column(db.String(180)); department = db.Column(db.String(120)); industry = db.Column(db.String(120))
@@ -46,7 +46,7 @@ class Contact(db.Model):
         return self.subscription_status in ("Unsubscribed", "Manually Unsubscribed")
 
     @property
-    def full_name(self): return f"{self.first_name or ''} {self.last_name or ''}".strip() or self.email
+    def full_name(self): return f"{self.first_name or ''} {self.last_name or ''}".strip() or self.email or self.company_name or self.phone or self.mobile_phone or self.website or "Contact"
 
     @property
     def business_domain(self):
@@ -66,7 +66,7 @@ class Contact(db.Model):
         return ""
 
     @property
-    def initials(self): return "".join(x[0] for x in [self.first_name, self.last_name] if x)[:2].upper() or (self.email or "")[:1].upper()
+    def initials(self): return "".join(x[0] for x in [self.first_name, self.last_name] if x)[:2].upper() or self.full_name[:1].upper()
 
 
 @event.listens_for(Contact, "before_insert")
@@ -74,6 +74,13 @@ class Contact(db.Model):
 def enforce_inactive_lifecycle(mapper, connection, contact):
     if contact.unsubscribed:
         contact.lifecycle_status = "Inactive"
+
+
+class MapLeadContact(db.Model):
+    __tablename__ = "maplead_contacts"
+    workspace_id = db.Column(db.String(36), primary_key=True, default=workspace_key)
+    identity = db.Column(db.String(64), primary_key=True)
+    contact_id = db.Column(db.String(36), db.ForeignKey("contacts.id", ondelete="CASCADE"), nullable=False, index=True)
 
 
 class Workspace(db.Model):

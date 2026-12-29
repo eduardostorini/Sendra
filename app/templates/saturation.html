@@ -2,7 +2,10 @@
 {% block content %}
 <link rel="stylesheet" href="{{ url_for('static',filename='css/status.min.css') }}">
 <link rel="stylesheet" href="{{ url_for('static',filename='css/saturation.css') }}">
-<div id="pressure" class="flex flex-col gap-4" data-tab="{{ tab }}" x-data="{advanced:false}">
+<link rel="stylesheet" href="{{ url_for('static',filename='css/settings.css') }}">
+<div class="pref-layout">
+{% with section='saturation' %}{% include 'partials/settings_nav.html' %}{% endwith %}
+<div style="min-width:0" id="pressure" class="flex flex-col gap-4" data-tab="{{ tab }}" x-data="{advanced:false}">
   <header><div><small>COMMERCIAL PRESSURE</small><h1>Saturation <span id="live">Connecting</span></h1></div>
     <label>Autopilot
       <select id="pilot">{% for mode in modes %}<option value="{{mode}}" {{ 'selected' if config_data.mode==mode }}>{{ ['Monitoring','Preventive','Smart'][loop.index0] }}</option>{% endfor %}</select>
@@ -66,6 +69,7 @@
   {% endif %}
   <dialog id="profile"><button id="dismiss" aria-label="Close">×</button><div id="person"></div></dialog>
   <script type="application/json" id="rules-data">{{ dict(settings=config_data,levels=levels,kinds=kinds,channels=channels,responses=responses)|tojson }}</script>
+</div>
 </div>
 {% endblock %}
 {% block scripts %}

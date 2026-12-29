@@ -1,0 +1,61 @@
+<style>
+#show-linkedin,#linkedin-card .li-open {background:#0a66c2;border-color:#0a66c2;color:white}
+#linkedin-card {width:min(440px,92vw);max-height:90dvh;margin:auto;border:none;border-radius:18px;padding:0;background:var(--card);color:var(--text);box-shadow:0 24px 80px #0004}
+#linkedin-card::backdrop {background:#09192c99;backdrop-filter:blur(4px)}
+#linkedin-card header {background:linear-gradient(115deg,#07487d,#0a66c2);display:flex;align-items:center;gap:9px;color:white;font-weight:700;padding:16px 22px 46px}
+#linkedin-card header button {margin-left:auto;color:white;background:#ffffff22;border:0}
+#linkedin-card .li-body {padding:0 24px 24px;overflow-wrap:anywhere}
+#linkedin-card .li-initials {display:grid;place-items:center;width:72px;height:72px;margin-top:-36px;border:4px solid var(--card);border-radius:50%;color:#07487d;background:#dcefff;font-weight:700;font-size:22px}
+#linkedin-card h2 {margin:12px 0 5px;font-size:22px}
+#linkedin-card p {margin:6px 0;font-size:14px}
+#linkedin-card small {display:block;color:var(--muted);margin-top:12px}
+#linkedin-card .li-url {display:block;padding:12px;background:var(--bg);border-radius:9px;margin:18px 0;color:inherit;font-size:13px}
+#linkedin-card .li-open {width:100%;justify-content:center}
+#linkedin-card [hidden] {display:none}
+</style>
+<dialog id="linkedin-card" aria-labelledby="li-name" data-profile="{{ contact.linkedin }}">
+  <header><i data-lucide="linkedin"></i>LinkedIn
+    <button type="button" class="icon-btn" aria-label="Close" autofocus><i data-lucide="x"></i></button>
+  </header>
+  <div class="li-body">
+    <div class="li-initials">{{ contact.initials }}</div>
+    <h2 id="li-name">{{ contact.full_name }}</h2>
+    {% if contact.job_title %}<p>{{ contact.job_title }}</p>{% endif %}
+    {% if contact.company_name %}<p><b>{{ contact.company_name }}</b></p>{% endif %}
+    {% if contact.city or contact.country %}<p>{{ [contact.city, contact.country]|select|join(', ') }}</p>{% endif %}
+    <small>Contact details from Sendra</small>
+    <span class="li-url"></span>
+    <a class="btn li-open" hidden target="_blank" rel="noopener noreferrer">View profile on LinkedIn<i data-lucide="external-link"></i></a>
+    <a class="btn li-edit" hidden href="{{ url_for('contacts.edit',contact_id=contact.id) }}">Edit invalid LinkedIn URL</a>
+  </div>
+</dialog>
+<script>
+(() => {
+    const dialog = document.getElementById('linkedin-card');
+    const link = dialog.querySelector('.li-open');
+    const value = dialog.dataset.profile.trim();
+    const label = dialog.querySelector('.li-url');
+    label.textContent = value;
+    try {
+        const url = new URL(value.includes('://') ? value : 'https://' + value);
+        if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.port ||
+            !(url.hostname === 'linkedin.com' || url.hostname.endsWith('.linkedin.com')) ||
+            !/^[/](in|pub)[/][^/]+/i.test(url.pathname)) throw Error();
+        url.protocol = 'https:';
+        url.search = url.hash = '';
+        link.href = url.href;
+        link.hidden = false;
+        label.textContent = url.hostname + url.pathname;
+    } catch {
+        dialog.querySelector('.li-edit').hidden = false;
+    }
+    document.getElementById('show-linkedin').onclick = () => dialog.showModal();
+    dialog.querySelector('button').onclick = () => dialog.close();
+    dialog.addEventListener('click', event => {
+        if (event.target !== dialog) return;
+        const rect = dialog.getBoundingClientRect();
+        if (event.clientX < rect.left || event.clientX > rect.right ||
+            event.clientY < rect.top || event.clientY > rect.bottom) dialog.close();
+    });
+})();
+</script>

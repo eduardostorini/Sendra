@@ -1,0 +1,5 @@
+{% extends "layouts/base.html" %}
+{% block content %}
+<style>.workspace{min-width:0}.main-content{padding:0!important;max-width:none!important}#mapleads{display:block;width:100%;border:0;height:calc(100dvh - 68px);min-height:560px}</style>
+<iframe id="mapleads" title="MapLeads" src="/s/mapleads/{{key}}/" allow="geolocation"></iframe>
+{% endblock %}

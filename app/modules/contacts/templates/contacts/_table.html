@@ -1,3 +1,4 @@
+{% from 'contacts/_email_ip.html' import email_ip, attribution %}
 {% if contacts %}<form action="{{ url_for('contacts.bulk') }}" method="post" data-contact-selection><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 {% if segment %}
   <input type="hidden" name="segment_id" value="{{ segment.id }}">
@@ -27,25 +28,27 @@
   <a href="{{ url_for('segments.detail', segment_id=id) }}" title="{{ name }}">{{ name }}</a>
 {% endmacro %}
 {{ headers([('first_name','Contact'),('email_status','Email status'),('subscription_status','Subscription'),('points','Score Point'),('email','Email')], 'created_at',link) }}
-{% if contact_lists is defined %}<th scope="col">Lists</th>{% endif %}
+{% if contact_lists is defined %}<th scope="col">Last email IP</th><th scope="col">Lists</th>{% endif %}
 {{ headers([('company_name','Company'),('job_title','Job title'),
             ('location','Location'),('lifecycle_status','Lifecycle status'),('created_at','Created')], 'created_at',link) }}
 <th></th></tr></thead><tbody>{% for c in contacts %}<tr><td><input type="checkbox" name="contact_ids" value="{{ c.id }}" aria-label="Select {{ c.full_name or c.email }}"></td><td><button class="star-btn {{ 'active' if c.favorite }}" formaction="{{ url_for('contacts.favorite',contact_id=c.id) }}" formmethod="post"><i data-lucide="star"></i></button></td><td><a class="contact-cell profile-link" title="View contact" href="{{ url_for('contacts.detail',contact_id=c.id) }}"><span class="avatar contact-avatar">{{ c.initials }}</span><b>{{ c.full_name or c.email }}</b></a><a class="sat-mark" data-pressure="{{c.id}}" href="/s/saturation/contacts?person={{c.id}}&q={{c.id}}">Pressure</a></td>
-{% for status in [c.email_status, c.subscription_status] %}
+{% for status in [(c.email_status if c.email else 'No email'), c.subscription_status] %}
   {% set label = (status or 'Unknown')|trim or 'Unknown' %}
   <td><span class="status delivery-badge" data-status="{{ label|lower }}">{{ label }}</span></td>
 {% endfor %}
 <td><a class="contact-score" href="{{ url_for('contacts.detail',contact_id=c.id,_anchor='contact-points') }}" title="View or edit score">{{ (c.point_total or 0)|point_value }}</a></td>
-<td><div class="copy-cell"><span>{{ c.email }}</span><button type="button" onclick="copyText('{{ c.email }}')"><i data-lucide="copy"></i></button></div></td>
+<td>{% if c.email %}<div class="copy-cell"><span>{{ c.email }}</span><button type="button" onclick="copyText('{{ c.email }}')"><i data-lucide="copy"></i></button></div>{% else %}No email{% endif %}</td>
 {% if contact_lists is defined %}
 <td>
+  {% if email_locations.get(c.id) %}{{ email_ip(email_locations[c.id]) }}{% else %}&mdash;{% endif %}
+</td><td>
   {% set lists = contact_lists.get(c.id, []) %}
   <div class="contact-lists">
     {% if lists %}
       {{ list_link(*lists[0]) }}
       {% if lists|length > 1 %}
         <details>
-          <summary aria-label="Show more lists for {{ c.email }}">+{{ lists|length - 1 }}</summary>
+          <summary aria-label="Show more lists for {{ c.full_name }}">+{{ lists|length - 1 }}</summary>
           {% for id,name in lists[1:] %}{{ list_link(id,name) }}{% endfor %}
         </details>
       {% endif %}
@@ -65,7 +68,7 @@
   {% if not segment.dynamic %}
     <button formaction="{{ members_url }}" name="remove" value="{{ c.id }}" onclick="return confirm('Remove this contact from the segment?')">Remove from segment</button>
   {% endif %}
-{% else %}<button formaction="{{ url_for('contacts.delete',contact_id=c.id) }}" formmethod="post" onclick="return confirm('Move this contact to trash?')">Move to trash</button>{% endif %}</div></div></td></tr>{% endfor %}</tbody></table></div><div class="pagination"><span>Showing {{ (pagination.page-1)*pagination.per_page+1 }}–{{ [pagination.page*pagination.per_page,pagination.total]|min }} of {{ pagination.total }} contacts</span><div>{% if pagination.has_prev %}<a class="icon-btn" href="{{ link(page=pagination.prev_num) }}"><i data-lucide="chevron-left"></i></a>{% endif %}<span>Page {{ pagination.page }} of {{ pagination.pages }}</span>{% if pagination.has_next %}<a class="icon-btn" href="{{ link(page=pagination.next_num) }}"><i data-lucide="chevron-right"></i></a>{% endif %}</div></div></form>{% elif segment %}
+{% else %}<button formaction="{{ url_for('contacts.delete',contact_id=c.id) }}" formmethod="post" onclick="return confirm('Move this contact to trash?')">Move to trash</button>{% endif %}</div></div></td></tr>{% endfor %}</tbody></table></div>{% if email_locations %}{{ attribution() }}{% endif %}<div class="pagination"><span>Showing {{ (pagination.page-1)*pagination.per_page+1 }}–{{ [pagination.page*pagination.per_page,pagination.total]|min }} of {{ pagination.total }} contacts</span><div>{% if pagination.has_prev %}<a class="icon-btn" href="{{ link(page=pagination.prev_num) }}"><i data-lucide="chevron-left"></i></a>{% endif %}<span>Page {{ pagination.page }} of {{ pagination.pages }}</span>{% if pagination.has_next %}<a class="icon-btn" href="{{ link(page=pagination.next_num) }}"><i data-lucide="chevron-right"></i></a>{% endif %}</div></div></form>{% elif segment %}
 <div class="empty-state">
   <h2>{{ 'Building list…' if busy else 'No matching contacts' if segment.dynamic or request.args.get('q') else 'No contacts in this view' }}</h2>
   <a class="btn compact" href="{{ request.path }}">Clear filters</a>

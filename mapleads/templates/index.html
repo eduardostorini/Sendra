@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MapLeads · Prospecção</title>
+{% for file in ['leaflet','leaflet.draw','MarkerCluster','tabulator.min','tailwind','style'] %}<link rel="stylesheet" href="static/{{file}}.css">{% endfor %}
+</head><body x-data="{dark:localStorage[location.pathname+'dark']==='true'}" :class="{dark}">
+<header class="flex items-center gap-3">
+<div class="brand"><b><i data-lucide="map-pin"></i></b>Map<span>Leads</span></div>
+<nav><button data-action="new"><i data-lucide="search"></i>Nova pesquisa</button></nav>
+<small hx-get="status" hx-trigger="load,every 15s" class="ml-auto"></small>
+<button title="Alternar tema" @click="dark=!dark;localStorage[location.pathname+'dark']=dark"><i data-lucide="moon"></i></button>
+<button title="Configurações" data-action="settings"><i data-lucide="settings"></i></button>
+</header>
+<main><aside><div class="head"><i data-lucide="sliders-horizontal"></i> Filtros de pesquisa<button class="ml-auto" data-action="side"><i data-lucide="panel-left-close"></i></button></div>
+<section id="sidebar">
+<div class="label">Parâmetros de coleta</div>
+<form id="params">
+<details open><summary><i data-lucide="tags"></i>Palavras-chave</summary><div id="keywords"></div></details>
+<details open><summary><i data-lucide="map-pin"></i>Localização</summary>
+<div id="cities"></div><div class="pair"><label>País (ISO)<input name="country" value="br" maxlength="2"></label><div class="uf"><label for="state">Estado</label><input id="state" name="state" placeholder="Nome ou UF" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="uf-options" aria-expanded="false"><div id="uf-options" role="listbox" aria-label="Estados brasileiros" hidden></div></div></div>
+<details><summary>Mais opções de localização</summary>
+<div class="pair">{% for k,l in [('district','Bairro'),('zip','CEP'),('lat','Latitude'),('lon','Longitude'),('radius','Raio em km')] %}<label>{{l}}<input name="{{k}}" {% if k in ['lat','lon','radius'] %}type="number" step="any"{% endif %}></label>{% endfor %}</div>
+<button type="button" data-action="clearArea">Limpar área e coordenadas</button></details></details>
+<details open><summary><i data-lucide="layers"></i>Quantidade de resultados</summary>
+<select name="limit">{% for n in [10,25,50,100,250,500,1000,5000] %}<option value="{{n}}" {{'selected' if n==25}}>{{n}} resultados</option>{% endfor %}<option value="0">Todos os disponíveis</option><option value="-1">Personalizado</option></select><input name="custom" type="number" min="1" hidden><small>O total depende da disponibilidade no Maps.</small></details>
+</form>
+</section>
+<footer><div id="run"></div><button class="primary" id="start" data-action="start"><i data-lucide="search"></i>Iniciar pesquisa</button><div class="flex justify-between"><button data-action="reset">Limpar filtros <span id="active"></span></button><button data-action="save"><i data-lucide="bookmark"></i>Salvar pesquisa</button></div></footer></aside>
+<article>
+<div id="geo"><div id="map"></div>
+<div class="maptools">
+<button data-action="visible" title="Clique direito para marcar um ponto. Selecionar área visível para a próxima coleta"><i data-lucide="scan"></i>Pesquisar nesta área</button>
+<select id="color" title="Cor dos marcadores"><option value="auto">Cor automática</option><option value="email">E-mail</option><option value="phone">Telefone</option><option value="site">Sem site</option><option value="ads">Tags de anúncios</option><option value="all">Uniforme</option></select>
+{% for k,ic,t in [('center','focus','Centralizar'),('locate','locate-fixed','Minha localização'),('heat','flame','Mapa de calor'),('full','maximize','Tela cheia')] %}<button data-action="{{k}}" title="{{t}}"><i data-lucide="{{ic}}"></i></button>{% endfor %}
+</div></div>
+<div id="grip"></div>
+<div id="stats"></div>
+<div class="toolbar">
+<button data-action="side" title="Filtros"><i data-lucide="panel-left"></i></button><strong id="caption">Resultados</strong>
+<input id="q" placeholder="Buscar nos resultados…">
+<button data-action="map" title="Mostrar ou ocultar mapa"><i data-lucide="map"></i></button>
+<button data-action="columns" title="Colunas e filtros"><i data-lucide="columns-3"></i></button>
+<button id="saveSendra" style="flex-shrink:0;white-space:nowrap" class="primary" disabled><i data-lucide="contact-round"></i>Salvar na Sendra</button>
+<button data-action="bulk" title="Seleção e listas"><i data-lucide="list-plus"></i><span id="selected">Seleção</span></button>
+<button data-action="emails" title="Baixar somente e-mails"><i data-lucide="mail"></i>Só e-mails</button>
+<button class="primary" data-action="export"><i data-lucide="download"></i>Exportar</button>
+</div>
+<div id="grid"></div>
+<div class="pager"><span id="range"></span><select id="size">{% for n in [25,50,100,250,500] %}<option>{{n}}</option>{% endfor %}</select>por página<button data-action="prev">‹</button><span id="page"></span><button data-action="next">›</button></div>
+</article></main>
+<dialog id="modal"></dialog><div id="toast" hidden></div>
+<script>const googleKey={{google|tojson}},labels={{columns|tojson}},profiles={{profiles|tojson}}</script>
+{% for file in ['leaflet','leaflet.draw','leaflet.markercluster','leaflet-heat-global','tabulator.min','lucide.min','htmx.min','main','cdn.min'] %}<script defer src="static/{{file}}.js?v=map-2"></script>{% endfor %}
+</body></html>
+

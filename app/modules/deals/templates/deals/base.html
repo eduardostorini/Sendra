@@ -1,9 +1,9 @@
 {% extends "layouts/base.html" %}
 {% block content %}
-<link rel="stylesheet" href="{{ url_for('static',filename='css/deals.css') }}">
-<div class="deals-space">
+<link rel="stylesheet" href="{{ url_for('static',filename='css/deals.css',v='person-1') }}">
+<div class="deals-space" x-init="if (innerWidth <= 700) collapsed = true" @resize.window="if (innerWidth <= 700) collapsed = true">
   {% block workspace %}{% endblock %}
   <p role="status" id="deal-feedback" hidden></p>
 </div>
 {% endblock %}
-{% block scripts %}<script defer src="{{ url_for('static',filename='js/deals.js') }}"></script>{% endblock %}
+{% block scripts %}<script defer src="{{ url_for('static',filename='js/deals.js',v='person-1') }}"></script>{% endblock %}

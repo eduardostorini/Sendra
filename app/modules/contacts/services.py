@@ -82,15 +82,24 @@ def metrics():
 def save_contact(data, contact=None, source="Manual", *, commit=True):
     if data.get("lifecycle_status") and data["lifecycle_status"] not in LIFECYCLE_STATUSES:
         raise ValueError("Choose a valid lifecycle status.")
-    email = normalize_email(data.get("email"))
+    raw = data.get("email", contact.email if contact else None)
+    email = normalize_email(raw) if (raw or "").strip() else None
+    if not email:
+        fields = ("first_name", "last_name", "phone", "mobile_phone", "company_name", "website")
+        if source not in ("Manual", "MapLeads", "Deals") or not any(
+            (data.get(k, getattr(contact, k, None)) or "").strip() for k in fields
+        ):
+            raise ValueError("Enter a name, company, phone, website or email address.")
     duplicate = Contact.query.filter(func.lower(Contact.email) == email, Contact.deleted_at.is_(None))
     if contact: duplicate = duplicate.filter(Contact.id != contact.id)
-    if duplicate.first(): raise ValueError("A contact with this email already exists.")
+    if email and duplicate.first(): raise ValueError("A contact with this email already exists.")
     is_new = contact is None
     contact = contact or Contact()
     data = dict(data)
     # Suppression takes precedence over the form's default Subscriber stage.
-    suppressed = GlobalSuppression.matches(email) or data.get("email_status") == "Bounced"
+    if not email:
+        data["email_status"] = "Unverified"
+    suppressed = bool(email and (GlobalSuppression.matches(email) or data.get("email_status") == "Bounced"))
     if suppressed:
         protected = {"Blocked", "Unsubscribed", "Manually Unsubscribed"}
         if contact.subscription_status in protected:
@@ -99,7 +108,7 @@ def save_contact(data, contact=None, source="Manual", *, commit=True):
             data["subscription_status"] = "Blacklisted"
         if (data.get("lifecycle_status") or contact.lifecycle_status or "Subscriber") == "Subscriber":
             data["lifecycle_status"] = "Blacklisted"
-    else:
+    elif email:
         if (data.get("subscription_status") or contact.subscription_status) == "Blacklisted":
             data["subscription_status"] = "Unknown"
         if (data.get("lifecycle_status") or contact.lifecycle_status) == "Blacklisted":
@@ -132,7 +141,7 @@ def save_contact(data, contact=None, source="Manual", *, commit=True):
     db.session.flush()
     changes.extend(save_attributes(contact, data))
     db.session.add(ContactActivity(contact_id=contact.id, type="created" if is_new else "updated", description="Contact created" if is_new else f"Contact updated ({', '.join(changes[:5])})", source=source, metadata_json={"fields": changes}))
-    if contact.email_status == "Bounced":
+    if email and contact.email_status == "Bounced":
         GlobalSuppression.add_email(contact.email, "Contact marked as bounced")
     if commit:
         db.session.commit()

@@ -1,0 +1,11 @@
+{% macro email_ip(event) %}
+  {% set geo = event.metadata_json %}
+  <span style="overflow-wrap:anywhere" title="{{ event.description }} | {{ (event.created_at|browser_time).strftime('%Y-%m-%d %H:%M') }} | Approximate IP location, possibly a proxy">
+    {% if geo.country_code %}<span class="country-flag" aria-hidden="true">{{ geo.country_code|country_flag }}</span> {{ geo.country }}{% endif %}
+    {{ geo.ip }}
+  </span>
+{% endmacro %}
+{% macro attribution() %}
+  <small>IP location is approximate and may reflect an email proxy or scanner.
+  <a href="https://db-ip.com/" rel="noreferrer" target="_blank">IP Geolocation by DB-IP</a></small>
+{% endmacro %}

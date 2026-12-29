@@ -58,6 +58,12 @@
             </div>
             {% if contacts %}<p>{{ contacts[0].company_name or contacts[0].full_name }}</p>{% endif %}
             <b class="tile-amount">{{ item.amount|deal_amount(pipeline.currency) }}</b>
+            {% if item.id in pending %}
+              {% set count, due = pending[item.id] %}
+              <div><a class="task-date {{ 'late' if due < today else 'today' if due == today else '' }}" href="{{ url_for('deals.detail',deal_id=item.id,_anchor='history') }}">
+                <i data-lucide="list-checks"></i>{{ count }} {{ 'task' if count==1 else 'tasks' }} &middot; {{ 'Overdue' if due < today else 'Due today' if due == today else due.strftime('%d/%m/%Y') }}
+              </a></div>
+            {% endif %}
             <footer>
               <div class="deal-avatars">
                 {% for contact in contacts[:3] %}

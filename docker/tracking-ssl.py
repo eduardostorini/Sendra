@@ -86,6 +86,7 @@ def provision(domain):
     location ~ ^/campaign-events/(health$|unsubscribe/[^/]+$|[A-Za-z0-9_-]+/(open[.]gif|[0-9]+)$) {{
         proxy_pass http://187.77.255.235:17483;
         proxy_set_header Host app.sendra.lat;
+        proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-Proto https;
         proxy_set_header Cookie "";
         proxy_hide_header Set-Cookie;

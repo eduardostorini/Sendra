@@ -1,4 +1,121 @@
 services:
+  map-db:
+    image: postgis/postgis:17-3.5
+    environment:
+      POSTGRES_PASSWORD: ${MAP_POSTGRES_PASSWORD:-mapleads}
+      PGPORT: '15487'
+    command: postgres -p 15487
+    restart: unless-stopped
+    volumes:
+    - map-db:/var/lib/postgresql/data
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - pg_isready -U postgres
+      interval: 5s
+      retries: '20'
+    networks:
+      mapnet:
+        aliases:
+        - db
+  map-cache:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: redis-server --appendonly yes --port 16387
+    volumes:
+    - map-cache:/data
+    healthcheck:
+      test:
+      - CMD
+      - redis-cli
+      - -p
+      - '16387'
+      - ping
+      interval: 5s
+    networks:
+      mapnet:
+        aliases:
+        - cache
+  map-engine:
+    build: ./mapleads/upstream
+    image: sendra-map-engine
+    init: true
+    restart: unless-stopped
+    shm_size: 1gb
+    environment:
+      SCRAPER_API_KEY: ${MAP_SCRAPER_API_KEY:-}
+    command: python engine/serve.py --host 0.0.0.0 --port 18744
+    volumes:
+    - map-engine:/kit/.engine/data
+    healthcheck:
+      test:
+      - CMD
+      - python
+      - -c
+      - import urllib.request as u;u.urlopen('http://localhost:18744/api/openapi.json')
+      interval: 15s
+    networks:
+      mapnet:
+        aliases:
+        - engine
+  map-worker:
+    image: sendra-map-worker
+    restart: unless-stopped
+    environment: &id001
+      GOOGLE_MAPS_KEY: ${MAP_GOOGLE_MAPS_KEY:-}
+      APP_PORT: '18743'
+      ENGINE_PORT: '18744'
+      PG_PORT: '15487'
+      REDIS_PORT: '16387'
+      FLOWER_PORT: '15587'
+      POSTGRES_PASSWORD: ${MAP_POSTGRES_PASSWORD:-mapleads}
+      SCRAPER_API_KEY: ${MAP_SCRAPER_API_KEY:-}
+      RETENTION_DAYS: '0'
+    volumes:
+    - map-downloads:/downloads
+    depends_on:
+      map-engine:
+        condition: service_started
+      map-api:
+        condition: service_healthy
+    stop_grace_period: 2m
+    command: celery -A app.queue worker -c 2 -l INFO -B
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - celery -A app.queue inspect ping -t 4 | grep pong
+      timeout: 12s
+      interval: 20s
+    networks:
+      mapnet:
+        aliases:
+        - worker
+    build: ./mapleads
+  map-api:
+    image: sendra-map-api
+    restart: unless-stopped
+    environment: *id001
+    volumes:
+    - map-downloads:/downloads
+    depends_on:
+      map-db:
+        condition: service_healthy
+      map-cache:
+        condition: service_healthy
+    build: ./mapleads/.
+    healthcheck:
+      test:
+      - CMD
+      - python
+      - -c
+      - import urllib.request as u;u.urlopen('http://localhost:18743/health')
+      interval: 5s
+      retries: '12'
+    networks:
+      mapnet:
+        aliases:
+        - api
+      default: null
   web:
     build: .
     restart: unless-stopped
@@ -16,6 +133,7 @@ services:
       SMTP_HOST: ${SMTP_HOST:-}
       CAMPAIGN_PUBLIC_URL: ${CAMPAIGN_PUBLIC_URL:-}
       CAMPAIGN_EVENT_TOKEN: ${CAMPAIGN_EVENT_TOKEN:-}
+      SENDRA_IP_PROXY: ${SENDRA_IP_PROXY:-}
       WEBSITE_TRUST_GEO_HEADERS: ${WEBSITE_TRUST_GEO_HEADERS:-0}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_SECURITY: ${SMTP_SECURITY:-starttls}
@@ -143,4 +261,13 @@ volumes:
   postgres_data:
   redis_data:
   uploads:
+  map-db:
+  map-cache:
+  map-downloads:
+  map-engine:
+networks:
+  mapnet:
 
+    ipam:
+      config:
+        - subnet: ${SENDRA_MAP_SUBNET:-10.231.185.0/24}

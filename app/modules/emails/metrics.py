@@ -6,6 +6,8 @@ from collections import Counter, defaultdict
 from flask import Blueprint, Response, abort, current_app, redirect, request
 
 from app.extensions import csrf, db
+from ..contacts.models import ContactActivity
+from .event_location import event_location
 from .models import CampaignDelivery
 
 
@@ -24,28 +26,30 @@ def track(token, index=None):
     from ..drip.models import DripMessage
     job = db.session.get(DripMessage, token) if len(token) == 32 else None
     if job:
-        if index is None:
-            job.opened = True
-            response = Response(pixel, mimetype="image/gif")
-        else:
-            if index >= len(job.links):
-                abort(404)
-            job.clicked = True
-            response = redirect(job.links[index])
-        db.session.commit()
-        response.headers["Cache-Control"] = "no-store"
-        return response
-    job = CampaignDelivery.query.filter_by(token=token).first_or_404()
-    if job.links is None or job.status not in ("Sending", "Sent"):
+        source, key = "Drip", job.sequence_id
+    else:
+        job = CampaignDelivery.query.filter_by(token=token).first_or_404()
+        if job.links is None or job.status not in ("Sending", "Sent"):
+            abort(404)
+        source, key = "Campaign", job.campaign_id
+    if index is not None and index >= len(job.links):
         abort(404)
+    if request.method == "HEAD":
+        return Response(mimetype="image/gif") if index is None else redirect(job.links[index])
     if index is None:
         job.opened = True
         response = Response(pixel, mimetype="image/gif")
     else:
-        if index >= len(job.links):
-            abort(404)
         job.clicked = True
         response = redirect(job.links[index])
+    location = event_location()
+    if location:
+        db.session.add(ContactActivity(
+            contact_id=job.contact_id, source=f"{source} #{key}",
+            type="tracking_open" if index is None else "tracking_click",
+            description="Email opened" if index is None else f"Email link clicked (link {index + 1})",
+            metadata_json=location,
+        ))
     db.session.commit()
     response.headers["Cache-Control"] = "no-store"
     return response
@@ -66,6 +70,8 @@ def unsubscribe(token):
     key, fingerprint = target
     contact = Contact.query.filter_by(id=key, deleted_at=None).first_or_404()
     import hashlib
+    if not contact.email:
+        return "", 404
     expected = hashlib.sha256((contact.id + contact.email).encode()).hexdigest()
     if not hmac.compare_digest(expected, fingerprint):
         abort(404)
@@ -161,7 +167,7 @@ def postal_event(account_id, secret):
         db.session.commit()
         return "", 200
     contact = db.session.get(Contact, job.contact_id)
-    if contact and not contact.deleted_at and contact.email.lower() == address:
+    if contact and not contact.deleted_at and contact.email and contact.email.lower() == address:
         contact.email_status = "Bounced"
     db.session.commit()
     return "", 200

@@ -19,7 +19,6 @@ class Config:
         "broker_url": REDIS_URL,
         "result_backend": REDIS_URL,
         "task_routes": {
-            "app.prospecting.tasks.*": {"queue": "imports"},
             "app.modules.automations.tasks.*": {"queue": "automations"},
             "app.modules.segments.tasks.refresh_segments": {"queue": "segments"},
             "app.modules.segments.tasks.build_segment": {"queue": "segments"},
@@ -30,8 +29,6 @@ class Config:
             "app.modules.contacts.tasks.schedule_email_validation": {"queue": "validation"},
         },
         "beat_schedule": {
-            "prospeo-due": {"task": "app.prospecting.tasks.tick", "schedule": 60.0,
-                            "options": {"queue":"imports", "expires":55}},
             "saturation-refresh": {"task":"app.saturation.refresh", "schedule":300.0, "options":{"expires":270}},
             "queue-worker-snapshot": {
                 "task": "app.queue_data.worker_snapshot", "schedule": 25.0, "options": {"expires": 20}

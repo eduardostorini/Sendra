@@ -59,8 +59,9 @@ def create_app(config_object=Config):
     app.register_blueprint(status_bp)
     from .saturation_views import saturation
     app.register_blueprint(saturation)
-    from .prospecting import bp as prospecting_bp
-    app.register_blueprint(prospecting_bp)
+    from .prospecting import models as _legacy_models  # Keep migration 0029 tables in metadata.
+    from .mapleads import bp as mapleads_bp
+    app.register_blueprint(mapleads_bp)
     from .reports import reports
     app.add_url_rule("/s/reports", view_func=reports)
     from .notifications import notifications
@@ -176,7 +177,7 @@ def create_app(config_object=Config):
             return redirect(url_for("deliverability.view", page="domains"), code=303)
         if section not in PAGES:
             return render_template("errors/404.html"), 404
-        if section == "email-validation":
+        if section in ("email-validation", "saturation"):
             return redirect(page_url(section))
         group, title, icon = PAGES[section]
         heading, rows = details(section)

@@ -55,10 +55,8 @@ GROUPS = {
         ("email-accounts", "Email Accounts", "mail"),
         ("tracking", "Tracking", "link-2"),
         ("deliverability", "Entregabilidade", "shield-check"),
+        ("saturation", "Saturation", "gauge"),
         ("email-validation", "Email Validation", "mail-check"),
-    ],
-    "Integrações": [
-        ("prospeo", "Prospeo", "scan-search"),
     ],
     "Security": [
         ("audit-logs", "Audit Logs", "file-search"),
@@ -92,8 +90,8 @@ def company_sync_status():
 
 
 def page_url(key):
-    if key=="prospeo":
-        return url_for("prospecting.settings")
+    if key == "saturation":
+        return url_for("saturation.page")
     if key == "tracking":
         return url_for("tracking.index")
     if key == "deliverability":

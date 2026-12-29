@@ -258,7 +258,7 @@ def advance(flow, run, contact, nodes, links, now):
                 action(kind, values, contact, attrs)
             else:
                 draft = resource(EmailDraft, values[0], flow.workspace_id)
-                if kind == "send" and (GlobalSuppression.matches(contact.email) or
+                if kind == "send" and (not contact.email or GlobalSuppression.matches(contact.email) or
                         contact.subscription_status in ("Unsubscribed", "Manually Unsubscribed")):
                     run.status = "Skipped"
                     return

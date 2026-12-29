@@ -236,6 +236,19 @@ def test_campaign_list_delivery(client, monkeypatch):
     for _ in range(2):
         assert client.get(path + "/open.gif").status_code == 200
         assert client.get(path + "/0").status_code == 302
+    monkeypatch.setenv("SENDRA_IP_PROXY", "192.168.1.10")
+    assert client.get(path + "/open.gif", environ_base={"REMOTE_ADDR": "8.8.8.8"},
+                      headers={"X-Real-IP": "9.9.9.9"}).status_code == 200
+    assert client.get(path + "/0", environ_base={"REMOTE_ADDR": "192.168.1.10"},
+                      headers={"X-Real-IP": "2001:4860:4860::8888"}).status_code == 302
+    with client.application.app_context():
+        person = Contact.query.filter_by(email="subscribed@example.org").one()
+        key = person.id
+        recorded = [a.metadata_json["ip"] for a in person.activities if a.type.startswith("tracking_")]
+        assert set(recorded) == {"8.8.8.8", "2001:4860:4860::8888"}
+    history = client.get("/s/contacts/" + key).text
+    assert "8.8.8.8" in history and "United States" in history and "country-flag" in history
+    assert "2001:4860:4860::8888" in client.get("/s/contacts").text
     for event in ("reply", "bounce"):
         payload = dict(event=event, message_id=message["Message-ID"], recipient="subscribed@example.org")
         assert client.post("/campaign-events/feedback", json=payload).status_code == 403

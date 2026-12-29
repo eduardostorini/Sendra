@@ -1,3 +1,4 @@
+{% if contact.email %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/validation.css') }}">
 <section class="validation-box" aria-labelledby="validation-title" aria-live="polite"
          {% if checking %}data-check-url="{{ url_for('contacts.email_validation_status', contact_id=contact.id) }}"{% endif %}>
@@ -26,4 +27,6 @@
 </section>
 {% if checking %}
 <script defer src="{{ url_for('static', filename='js/validation.js') }}"></script>
+{% endif %}
+
 {% endif %}

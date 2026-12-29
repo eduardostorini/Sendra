@@ -287,7 +287,7 @@ def page(tab="overview"):
     if tab not in PAGES:
         abort(404)
     svc = service()
-    return render_template("saturation.html",active="saturation",title="Saturation",tab=tab,
+    return render_template("saturation.html",active="settings",title="Saturation",tab=tab,
         saturation_pages=PAGES,levels=LEVELS,kinds=KINDS, channels=CHANNEL, responses=sorted(RESPONSES),
         modes=MODES,config_data=svc.config,segments=Segment.query.filter_by(workspace_id=svc.workspace).order_by(Segment.name).all())
 

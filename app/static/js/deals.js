@@ -50,6 +50,96 @@
         };
     }
 
+    const personEditor = document.querySelector('#person-editor');
+    if (personEditor) {
+        const form = personEditor.querySelector('form');
+        const fields = form.querySelector('[data-person-fields]');
+        const error = form.querySelector('[role=alert]');
+        const submit = form.querySelector('[type=submit]');
+        let initial, load;
+        const linked = [...document.querySelectorAll('.deal-person')].find(el => '#' + el.id === location.hash);
+        if (linked) {
+            linked.open = true;
+            linked.scrollIntoView({block:'start'});
+        }
+        personEditor.onclose = () => load?.abort();
+        document.querySelectorAll('[data-edit-person]').forEach(button => {
+            button.onclick = async () => {
+                form.action = button.dataset.editPerson;
+                fields.textContent = 'Loading contact...';
+                submit.disabled = true;
+                error.hidden = true;
+                personEditor.showModal();
+                personEditor.scrollTop = 0;
+                load = new AbortController();
+                const {signal} = load;
+                try {
+                    const response = await fetch(form.action, {signal});
+                    if (!response.ok) throw Error();
+                    const data = await response.json();
+                    if (signal.aborted) return;
+                    fields.innerHTML = data.html;
+                    initial = new FormData(form);
+                    submit.disabled = false;
+                    window.lucide?.createIcons();
+                    fields.querySelector('input')?.focus({preventScroll:true});
+                } catch (e) {
+                    if (!signal.aborted) fields.textContent = 'Unable to load this contact. Refresh the deal and try again.';
+                }
+            };
+        });
+        form.onsubmit = async event => {
+            event.preventDefault();
+            if (submit.disabled) return;
+            const changes = new FormData(form);
+            for (const [key, value] of initial) {
+                if (key !== 'csrf_token' && changes.get(key) === value) changes.delete(key);
+            }
+            submit.disabled = true;
+            error.hidden = true;
+            try {
+                const response = await fetch(form.action, {method:'POST', body:changes});
+                const result = await response.json();
+                if (response.ok && result.url) {
+                    history.replaceState(null, '', result.url);
+                    location.reload();
+                    return;
+                }
+                error.textContent = result.message || 'Could not save this contact.';
+            } catch {
+                error.textContent = 'Could not confirm the update. Refresh the deal to check.';
+            }
+            error.hidden = false;
+            submit.disabled = false;
+        };
+    }
+    const taskEditor = document.querySelector('#task-editor');
+    if (taskEditor) {
+        const form = taskEditor.querySelector('form');
+        const due = form.elements.due_date;
+        function openTask(card) {
+            due.querySelector('[data-current]')?.remove();
+            form.reset();
+            form.setAttribute('action', card ? card.querySelector('form').getAttribute('action') : form.dataset.create);
+            taskEditor.querySelector('h2').textContent = card ? 'Edit task' : 'Add task';
+            if (card) {
+                form.elements.body.value = card.querySelector('.deal-text').textContent;
+                const date = card.dataset.due;
+                if (![...due.options].some(option => option.value === date)) {
+                    const current = new Option('Current date: ' + date.split('-').reverse().join('/'), date);
+                    current.dataset.current = '';
+                    due.prepend(current);
+                }
+                due.value = date;
+            }
+            taskEditor.showModal();
+            form.elements.body.focus();
+        }
+        document.querySelector('[data-task-new]').onclick = () => openTask(null);
+        document.querySelectorAll('[data-task-edit]').forEach(button => {
+            button.onclick = () => openTask(button.closest('.deal-task'));
+        });
+    }
     if (!editor) return;
     const search = editor.querySelector('[data-find]');
     const matches = editor.querySelector('.matches');
@@ -65,6 +155,55 @@
         controller?.abort();
         matches.hidden = true;
     }
+    const toggleContact = editor.querySelector('[data-new-contact]');
+    const fields = editor.querySelector('#new-deal-contact');
+    const error = fields.querySelector('[data-contact-error]');
+    const email = fields.querySelector('[name=new_email]');
+    const form = search.form;
+    toggleContact.onclick = () => {
+        clearMatches();
+        const open = fields.hidden;
+        fields.disabled = fields.hidden = !open;
+        toggleContact.setAttribute('aria-expanded', String(open));
+        toggleContact.textContent = open ? 'Cancel new contact' : '+ Create new contact';
+        editor.querySelector('[data-no-contact]').hidden = open;
+        error.hidden = true;
+        if (!open) {
+            fields.querySelectorAll('input:not([type=hidden])').forEach(input => input.value = '');
+            search.focus();
+            return;
+        }
+        const term = search.value.trim();
+        if (term.includes('@')) email.value = term;
+        search.value = '';
+        email.focus();
+        fields.scrollIntoView({block:'center'});
+    };
+    form.addEventListener('submit', async event => {
+        if (fields.disabled) return;
+        event.preventDefault();
+        const submit = form.querySelector('footer .primary');
+        if (submit.disabled) return;
+        submit.disabled = toggleContact.disabled = true;
+        error.hidden = true;
+        try {
+            const response = await fetch(form.action, {
+                method:'POST', body:new FormData(form), headers:{Accept:'application/json'}
+            });
+            const result = await response.json().catch(() => ({}));
+            if (!response.ok || !result.url) {
+                error.textContent = result.message || 'Check the deal and contact details and try again.';
+            } else {
+                location.assign(result.url);
+                return;
+            }
+        } catch {
+            error.textContent = 'Could not confirm the save. Check your deals before retrying.';
+        }
+        submit.disabled = toggleContact.disabled = false;
+        error.hidden = false;
+        error.scrollIntoView({block:'center'});
+    });
     editor.addEventListener('close', clearMatches);
     search.onkeydown = event => {
         if (event.key === 'Enter') {

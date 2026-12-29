@@ -59,7 +59,7 @@ For a public deployment, configure HTTPS, restrict access to registration and se
 
 Start with the [sales pipeline](https://demo.sendra.lat/s/deals), open the [webinar automation](https://demo.sendra.lat/s/automations?draft=1), then inspect the [three-email follow-up](https://demo.sendra.lat/s/drip-campaign?id=1).
 
-This is a shared sandbox. Use fictional data only. Other visitors can see your changes until the next reset. Live email delivery and Prospeo are disabled. The demo credentials apply only to the hosted demo.
+This is a shared sandbox. Use fictional data only. Other visitors can see your changes until the next reset. Live email delivery is disabled. The demo credentials apply only to the hosted demo.
 
 ## Product tour
 
@@ -73,7 +73,6 @@ Find the people behind an opportunity. Open a contact to see their company, list
 - **Imports and exports** — preview CSV, TSV, TXT or JSON files, map columns and choose a destination list. Track background progress, review errors and spot duplicates. Export contacts as CSV, TSV or JSON.
 - **Companies** — group contacts by company and domain, browse employees and manage domain exclusions for company discovery.
 - **Email validation** — run background checks, monitor progress and filter contacts by email status. Manage suppressed addresses and domains.
-- **Prospecting** — connect an optional Prospeo account to search for people and companies, save searches, estimate credit usage, monitor jobs and export results.
 
 ![Contact directory with saved views, email validation, subscription filters and lead scores](docs/images/contacts.png)
 

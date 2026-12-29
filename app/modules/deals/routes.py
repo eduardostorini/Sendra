@@ -1,5 +1,6 @@
 from collections import defaultdict
-from datetime import date
+from calendar import monthrange
+from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 
 from flask import Blueprint, abort, flash, jsonify, redirect, render_template, request, url_for
@@ -9,9 +10,11 @@ from sqlalchemy.orm import lazyload, selectinload
 from sqlalchemy.orm.exc import StaleDataError
 
 from app.extensions import db, workspace_key
+from app.modules.contacts.custom_fields import contact_fields as contact_form_fields
+from app.modules.contacts.services import LIFECYCLE_STATUSES, save_contact
 from app.modules.contacts.models import Contact, ContactNote, utcnow
 from app.modules.segments.models import Membership, Segment, SegmentAttributes
-from .models import Deal, DealEvent, Pipeline, Stage, deal_contacts
+from .models import Deal, DealEvent, DealTask, Pipeline, Stage, deal_contacts
 
 deals_bp = Blueprint("deals", __name__, url_prefix="/s/deals", template_folder="templates")
 CURRENCIES = ("USD", "BRL", "EUR", "GBP", "CAD", "AUD", "MXN")
@@ -80,7 +83,15 @@ def board():
             columns[deal.stage_id].append(deal)
             amounts[deal.stage_id] += deal.amount
             totals[deal.stage.outcome] += deal.amount
-    return render_deals("board.html", choices=choices, pipeline=pipeline, columns=columns,
+    from app.settings import browser_time
+    pending = {}
+    if rows:
+        pending = {key: (count, due) for key, count, due in db.session.execute(
+            select(DealTask.deal_id, func.count(), func.min(DealTask.due_date))
+            .where(DealTask.deal_id.in_([row.id for row in rows]), DealTask.completed_at.is_(None))
+            .group_by(DealTask.deal_id))}
+    return render_deals("board.html", pending=pending, today=browser_time(utcnow()).date(),
+                        choices=choices, pipeline=pipeline, columns=columns,
                         amounts=amounts, totals=totals, term=term, count=len(rows))
 
 
@@ -144,6 +155,43 @@ def save_pipeline(pipeline_id=None):
         return redirect(fallback, 303)
 
 
+@deals_bp.route("/<int:deal_id>/contacts/<contact_id>/edit", methods=["GET", "POST"])
+def edit_contact(deal_id, contact_id):
+    writing = request.method == "POST"
+    deal = get_deal(deal_id, lock=writing)
+    query = active_contacts().join(deal_contacts, deal_contacts.c.contact_id == Contact.id).filter(
+        deal_contacts.c.deal_id == deal.id, Contact.id == contact_id)
+    contact = (query.with_for_update(of=Contact) if writing else query).first_or_404()
+    if not writing:
+        html = render_template("contacts/_edit_fields.html", contact=contact, deal_contact=True,
+                               lifecycle_statuses=LIFECYCLE_STATUSES, **contact_form_fields(contact))
+        return jsonify(html=html)
+
+    allowed = {
+        "first_name", "last_name", "email", "secondary_email", "phone", "mobile_phone",
+        "company_name", "job_title", "department", "industry", "website", "company_domain",
+        "address", "city", "state", "country", "postal_code", "timezone", "linkedin",
+        "instagram", "facebook", "twitter", "lifecycle_status", "email_status", "lead_source",
+        "subscription_status", "notes",
+    }
+    data = {key: value for key, value in request.form.items() if key in allowed or key.startswith("custom.")}
+    data.setdefault("email", contact.email)
+    for key in data.keys() & allowed:
+        limit = Contact.__table__.c[key].type.length
+        if limit and len(data[key]) > limit:
+            return jsonify(message=f"Use at most {limit} characters for {key.replace('_', ' ')}."), 400
+    try:
+        save_contact(data, contact, source="Deals")
+    except ValueError as exc:
+        db.session.rollback()
+        return jsonify(message=str(exc)), 400
+    except IntegrityError:
+        db.session.rollback()
+        return jsonify(message="Could not save the contact. Check the email address."), 409
+    flash("Contact updated successfully.", "success")
+    return jsonify(url=url_for(".detail", deal_id=deal.id, _anchor="person-" + contact_id))
+
+
 @deals_bp.get("/contacts")
 def search_contacts():
     term = request.args.get("q", "").strip()[:180]
@@ -192,6 +240,21 @@ def save(deal_id=None):
     contacts = active_contacts().filter(Contact.id.in_(ids)).all() if ids else []
     if len(contacts) != len(ids):
         abort(400, "Select active contacts in this workspace.")
+    if form.get("create_contact") == "1":
+        fields = ("first_name", "last_name", "email", "phone", "company_name")
+        data = {key: form.get("new_" + key, "").strip() for key in fields}
+        if any(len(value) > Contact.__table__.c[key].type.length for key, value in data.items()):
+            return jsonify(message="Check the length of the contact fields."), 400
+        try:
+            person = save_contact(data, source="Deals", commit=False)
+        except ValueError as exc:
+            db.session.rollback()
+            return jsonify(message=str(exc)), 400
+        except IntegrityError:
+            db.session.rollback()
+            return jsonify(message="Could not create the contact. Search for the email first."), 409
+        contacts.append(person)
+        ids.add(person.id)
     if not deal:
         deal = Deal(stage=stage, name=name)
         db.session.add(deal)
@@ -216,7 +279,10 @@ def save(deal_id=None):
     except StaleDataError:
         db.session.rollback()
         abort(409)
-    return redirect(url_for("deals.detail", deal_id=deal.id), 303)
+    target = url_for("deals.detail", deal_id=deal.id)
+    if request.accept_mimetypes.best == "application/json":
+        return jsonify(url=target)
+    return redirect(target, 303)
 
 
 @deals_bp.post("/<int:deal_id>/move")
@@ -235,6 +301,59 @@ def move(deal_id):
     if request.accept_mimetypes.best == "application/json":
         return jsonify(stage=deal.stage_id, revision=deal.revision)
     return redirect(url_for("deals.detail", deal_id=deal.id), 303)
+
+
+def task_dates(today):
+    choices = [(label, today + timedelta(days=days)) for label, days in (
+        ("Today", 0), ("Tomorrow", 1), ("2 days", 2), ("3 days", 3), ("1 week", 7))]
+    for offset in range(1, 7):
+        year, month = divmod(today.year * 12 + today.month - 1 + offset, 12)
+        day = min(today.day, monthrange(year, month + 1)[1])
+        choices.append(("1 month" if offset == 1 else f"{offset} months", date(year, month + 1, day)))
+    return choices
+
+
+@deals_bp.post("/<int:deal_id>/tasks")
+def add_task(deal_id):
+    from app.settings import browser_time
+    deal = get_deal(deal_id, lock=True)
+    body = request.form.get("body", "").strip()
+    choices = task_dates(browser_time(utcnow()).date())
+    due = next((day for _, day in choices if day.isoformat() == request.form.get("due_date")), None)
+    if not body or len(body) > 10000 or not due:
+        flash("Enter a task and select a valid due date.", "error")
+    else:
+        db.session.add(DealTask(deal_id=deal.id, body=body, due_date=due))
+        deal.updated_at = utcnow()
+        db.session.commit()
+    return redirect(url_for(".detail", deal_id=deal.id, _anchor="history"), 303)
+
+
+@deals_bp.post("/<int:deal_id>/tasks/<int:task_id>")
+def task_status(deal_id, task_id):
+    deal = get_deal(deal_id, lock=True)
+    task = DealTask.query.filter_by(deal_id=deal.id, id=task_id).first_or_404()
+    action = request.form.get("action")
+    if action == "delete":
+        db.session.delete(task)
+    elif action == "edit":
+        from app.settings import browser_time
+        body = request.form.get("body", "").strip()
+        allowed = {day.isoformat(): day for _, day in task_dates(browser_time(utcnow()).date())}
+        allowed[task.due_date.isoformat()] = task.due_date
+        due = allowed.get(request.form.get("due_date"))
+        if not body or len(body) > 10000 or not due:
+            abort(400, "Enter a task and a valid due date.")
+        task.body, task.due_date = body, due
+    elif action in ("complete", "reopen"):
+        if bool(task.completed_at) == (action == "complete"):
+            return redirect(url_for(".detail", deal_id=deal.id, _anchor="history"), 303)
+        task.completed_at = utcnow() if action == "complete" else None
+    else:
+        abort(400)
+    deal.updated_at = utcnow()
+    db.session.commit()
+    return redirect(url_for(".detail", deal_id=deal.id, _anchor="history"), 303)
 
 
 @deals_bp.post("/<int:deal_id>/notes")
@@ -268,6 +387,11 @@ def detail(deal_id):
         Segment, Membership.segment_id == Segment.id
     ).where(Membership.contact_id.in_(people), Segment.workspace_id == workspace_key()).order_by(Segment.name)):
         segments.setdefault(contact_id, []).append(name)
-    return render_deals("detail.html", deal=deal, pipeline=deal.stage.pipeline, people=people.values(),
+    from app.settings import browser_time
+    today = browser_time(utcnow()).date()
+    tasks = DealTask.query.filter_by(deal_id=deal.id).order_by(
+        DealTask.completed_at.is_not(None), DealTask.due_date, DealTask.id).all()
+    return render_deals("detail.html", tasks=tasks, today=today, due_options=task_dates(today),
+                        deal=deal, pipeline=deal.stage.pipeline, people=people.values(),
                         history=history, extra=extra, segments=segments, contact_fields=Contact.__table__.columns)
 

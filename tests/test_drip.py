@@ -109,7 +109,8 @@ def test_account_imap_and_footer(studio, monkeypatch):
     event = DripMessage.query.one()
     path = f"/campaign-events/{event.token}"
     assert "https://click.example.org"+path in html
-    assert client.get(path + "/open.gif").status_code == 200
+    assert client.get(path + "/open.gif", environ_base={"REMOTE_ADDR": "8.8.8.8"}).status_code == 200
+    assert "8.8.8.8" in client.get("/s/contacts/" + entry.contact_id).text
     assert client.get(path + "/0").location == "https://shop.example.org/welcome"
     monkeypatch.setattr(inbox, "read_replies", lambda config, since: [(entry.address.lower(), str(email["Message-ID"]))])
     assert inbox.sync_replies() == []

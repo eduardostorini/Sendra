@@ -39,12 +39,15 @@
         <button class="btn compact" data-open="deal-editor" data-picker>Manage</button>
       </div>
       {% for contact in people %}
-        <details class="deal-person" {{ 'open' if loop.first }}>
+        <details id="person-{{ contact.id }}" class="deal-person" {{ 'open' if loop.first }}>
           <summary>
             <span class="deal-avatar">{{ contact.initials }}</span>
             <span><b>{{ contact.full_name }}</b><small>{{ contact.job_title or contact.email }}</small></span>
           </summary>
-          <a class="deal-back" href="{{ url_for('contacts.detail',contact_id=contact.id) }}">View full profile →</a>
+          <div class="person-actions">
+            <button type="button" class="btn compact" data-edit-person="{{ url_for('deals.edit_contact',deal_id=deal.id,contact_id=contact.id) }}"><i data-lucide="pencil"></i>Edit contact</button>
+            <a class="deal-back" href="{{ url_for('contacts.detail',contact_id=contact.id) }}">View full profile →</a>
+          </div>
           <dl class="deal-properties">
             {% for field in contact_fields %}
               {% set key=field.name %}
@@ -71,12 +74,50 @@
     </section>
   </div>
   <section class="deal-panel" id="history">
-    <h2>Notes &amp; activity</h2>
-    <form method="post" class="deal-compose" action="{{ url_for('deals.note',deal_id=deal.id) }}">
-      {{ csrf() }}
-      <textarea name="body" aria-label="New deal note" required rows="3" maxlength="10000" placeholder="Add a note about this deal…"></textarea>
-      <button class="btn primary compact">Add note</button>
-    </form>
+    {% set opened = tasks|rejectattr('completed_at')|list %}
+    <div class="task-heading">
+      <h2><i data-lucide="list-checks"></i> Tasks <span class="count-badge">{{ opened|length }} open</span></h2>
+      <button class="btn primary compact" data-task-new><i data-lucide="plus"></i>Add task</button>
+    </div>
+    <dialog id="task-editor" aria-labelledby="task-title">
+      <form method="post" class="deal-form" data-create="{{ url_for('deals.add_task',deal_id=deal.id) }}">
+        {{ csrf() }}
+        <input type="hidden" name="action" value="edit">
+        <header><h2 id="task-title">Add task</h2><button type="button" data-close class="icon-btn" aria-label="Close">&times;</button></header>
+        <div class="form-body">
+          <label>Task<textarea name="body" required rows="4" maxlength="10000" placeholder="What needs to be done?"></textarea></label>
+          <label>Due date<select name="due_date" required>
+            {% for label, day in due_options %}
+              <option value="{{ day.isoformat() }}">{{ label }} &middot; {{ day.strftime('%d/%m/%Y') }}</option>
+            {% endfor %}
+          </select></label>
+        </div>
+        <footer><button type="button" class="btn" data-close>Cancel</button><button class="btn primary">Save task</button></footer>
+      </form>
+    </dialog>
+    {% for task in tasks %}
+      {% set state = 'done' if task.completed_at else 'late' if task.due_date < today else 'today' if task.due_date == today else 'upcoming' %}
+      {% if task.completed_at and (loop.first or not loop.previtem.completed_at) %}<h3>Completed ({{ tasks|length - opened|length }})</h3>{% endif %}
+      <article class="deal-task {{ state }}" data-due="{{ task.due_date.isoformat() }}">
+        <div class="task-copy">
+          <span class="task-date {{ state }}">
+            <i data-lucide="{{ 'circle-check' if task.completed_at else 'calendar-days' }}"></i>
+            {{ {'late':'Overdue','today':'Due today','upcoming':'Due','done':'Completed'}[state] }}
+            {{ (task.completed_at|browser_time).strftime('%d/%m/%Y') if task.completed_at else task.due_date.strftime('%d/%m/%Y') }}
+          </span>
+          <p class="deal-text">{{ task.body }}</p>
+        </div>
+        <form method="post" class="task-actions" action="{{ url_for('deals.task_status', deal_id=deal.id, task_id=task.id) }}">
+          {{ csrf() }}
+          <button class="btn compact" name="action" value="{{ 'reopen' if task.completed_at else 'complete' }}">{{ 'Reopen' if task.completed_at else 'Complete' }}</button>
+          <button type="button" class="icon-btn" data-task-edit title="Edit task" aria-label="Edit task"><i data-lucide="pencil"></i></button>
+          <button class="icon-btn" name="action" value="delete" title="Delete task" aria-label="Delete task" onclick="return confirm('Delete this task permanently?')"><i data-lucide="trash-2"></i></button>
+        </form>
+      </article>
+    {% else %}
+      <p class="task-empty">No tasks yet. Add a task to plan your next step.</p>
+    {% endfor %}
+    <h3>History</h3>
     {% set labels = {'created':'Created', 'moved':'Stage change', 'edited':'Edited', 'linked':'Contact added',
                     'unlinked':'Contact removed', 'contact':'Contact note','internal':'Internal note','note':'Deal note'} %}
     {% for stamp,kind,body,person in history %}
@@ -93,5 +134,20 @@
     {% endfor %}
   </section>
 </div>
+<dialog id="person-editor" aria-labelledby="person-title">
+  <form class="deal-form" method="post">
+    {{ csrf() }}
+    <header><h2 id="person-title">Edit contact</h2><button type="button" class="icon-btn" data-close aria-label="Close">&times;</button></header>
+    <div class="form-body">
+      <p>Changes apply to this contact across all linked deals.</p>
+      <div data-person-fields></div>
+    </div>
+    <footer>
+      <span role="alert" hidden></span>
+      <button type="button" class="btn" data-close>Cancel</button>
+      <button class="btn primary" type="submit">Save contact</button>
+    </footer>
+  </form>
+</dialog>
 {{ deal_editor(deal, people) }}
 {% endblock %}

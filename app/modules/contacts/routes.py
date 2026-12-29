@@ -34,7 +34,14 @@ def list_contacts():
     if request.args.get("tab") == "imports": return import_history()
     pagination = contact_page(request.args)
     contact_lists = {}
+    email_locations = {}
     if pagination.items:
+        latest = db.select(db.func.max(ContactActivity.id)).where(
+            ContactActivity.contact_id.in_([contact.id for contact in pagination.items]),
+            ContactActivity.type.in_(("tracking_open", "tracking_click")),
+        ).group_by(ContactActivity.contact_id)
+        email_locations = {event.contact_id: event for event in ContactActivity.query.filter(
+            ContactActivity.id.in_(latest))}
         memberships = db.select(Membership.contact_id, Segment.id, Segment.name).join(
             Segment, Segment.id == Membership.segment_id
         ).where(
@@ -45,7 +52,7 @@ def list_contacts():
             contact_lists.setdefault(contact_id, []).append((segment_id, name))
     template = "contacts/_table.html" if request.headers.get("HX-Request") else "contacts/list.html"
     return render_template(template, contacts=pagination.items, pagination=pagination,
-                           metrics=metrics(), active="contacts", link=query_link, contact_lists=contact_lists,
+                           metrics=metrics(), active="contacts", link=query_link, contact_lists=contact_lists, email_locations=email_locations,
                            segment_options=workspace_segments().with_entities(Segment.id, Segment.name).order_by(Segment.name).all())
 
 
@@ -187,7 +194,7 @@ def add_note(contact_id):
 def start_email_validation(contact_id):
     contact = db.get_or_404(Contact, contact_id, with_for_update=True)
     target = url_for("contacts.detail", contact_id=contact_id)
-    if contact.deleted_at or pending(last_check(contact_id)):
+    if not contact.email or contact.deleted_at or pending(last_check(contact_id)):
         return redirect(target)
     event = ContactActivity(contact_id=contact_id, type="email_validation", source="Sendra Worker",
                             description="Email validation requested", metadata_json={"state": "Checking"})

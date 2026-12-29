@@ -111,3 +111,80 @@ def test_move_and_manage_stages(client):
     assert 'data-currency="EUR"' in board and "BRL 42.00" not in board
     assert [stage.name for stage in sales.stages] == ["Sold", "Proposal", "Review"]
     assert deal.stage.name == "Sold"
+
+
+def test_optional_inline_contact(client):
+    sales = pipeline(client, "Sales")
+    data = dict(pipeline_id=sales.id, stage_id=sales.stages[0].id, name="No contact")
+    assert client.post("/s/deals/new", data=data).status_code == 303
+    assert not Deal.query.one().people
+    data.update(name="With contact", create_contact="1", new_email="not-an-email")
+    assert client.post("/s/deals/new", data=data).status_code == 400
+    assert Deal.query.count() == 1 and Contact.query.count() == 0
+    data.update(new_email="ana@example.org", new_first_name="Ana", new_company_name="Sendra")
+    response = client.post("/s/deals/new", data=data, headers={"Accept": "application/json"})
+    deal = Deal.query.filter_by(name="With contact").one()
+    assert response.json["url"] == f"/s/deals/{deal.id}"
+    assert deal.people == [Contact.query.one()]
+    assert deal.people[0].company_name == "Sendra"
+    assert client.post("/s/deals/new", data=data).status_code == 400
+    assert Contact.query.count() == 1 and Deal.query.count() == 2
+
+
+def test_deal_task_dates_and_completion(client):
+    from datetime import date, datetime, timezone
+    from app.modules.deals.models import DealTask
+    from app.modules.deals.routes import task_dates
+
+    dates = dict(task_dates(date(2028, 1, 31)))
+    assert len(dates) == 11 and dates["1 month"] == date(2028, 2, 29)
+    assert dates["2 months"] == date(2028, 3, 31)
+    assert dates["6 months"] == date(2028, 7, 31)
+    sales = pipeline(client, "Sales")
+    for name in ("One", "Two"):
+        client.post("/s/deals/new", data=dict(name=name, pipeline_id=sales.id, stage_id=sales.stages[0].id))
+    first, second = Deal.query.order_by(Deal.id).all()
+    url = f"/s/deals/{first.id}/tasks"
+    due = dict(task_dates(datetime.now(timezone.utc).date()))["1 week"]
+    client.post(url, data=dict(body="Test", due_date="invalid"))
+    assert not DealTask.query.count()
+    page = client.post(url, data=dict(body="Call client", due_date=due.isoformat()), follow_redirects=True)
+    task = DealTask.query.one()
+    assert task.due_date == due and "Call client" in page.text
+    assert client.post(f"/s/deals/{second.id}/tasks/{task.id}", data=dict(action="complete")).status_code == 404
+    for action, expected in (("complete", "Reopen"), ("reopen", "Complete")):
+        page = client.post(f"{url}/{task.id}", data=dict(action=action), follow_redirects=True)
+        assert expected in page.text and bool(task.completed_at) == (action == "complete")
+    target = f"{url}/{task.id}"
+    assert client.post(target, data=dict(action="edit", body="", due_date=due)).status_code == 400
+    new_due = dict(task_dates(datetime.now(timezone.utc).date()))["3 days"]
+    page = client.post(target, data=dict(action="edit", body="New task", due_date=new_due.isoformat()),
+                       follow_redirects=True)
+    assert "New task" in page.text and task.due_date == new_due
+    assert "1 task" in client.get("/s/deals").text
+    assert client.post(f"/s/deals/{second.id}/tasks/{task.id}", data=dict(action="delete")).status_code == 404
+    assert client.post(target, data=dict(action="delete")).status_code == 303
+    assert DealTask.query.count() == 0 and Deal.query.count() == 2
+
+
+def test_edit_linked_contact_in_deal(client):
+    sales = pipeline(client, "Sales")
+    person = Contact(email="person@example.org", first_name="Alex", subscription_status="Unsubscribed")
+    other = Contact(email="other@example.org")
+    db.session.add_all([person, other])
+    db.session.commit()
+    client.post("/s/deals/new", data=dict(name="Annual", pipeline_id=sales.id,
+                stage_id=sales.stages[0].id, contact_ids=[person.id]))
+    deal = Deal.query.one()
+    base = f"/s/deals/{deal.id}/contacts/"
+    url = base + person.id + "/edit"
+    assert person.email in client.get(url).json["html"]
+    assert client.get(base + other.id + "/edit").status_code == 404
+    assert client.post(base + other.id + "/edit", data=dict(first_name="Wrong")).status_code == 404
+    assert client.post(url, data=dict(email=other.email)).status_code == 400
+    result = client.post(url, data=dict(first_name="Ana", phone="123", company_name="Studio"))
+    assert result.status_code == 200
+    assert person.phone == "123" and person.first_name == "Ana" and person.email == "person@example.org"
+    assert person.subscription_status == "Unsubscribed"
+    assert "Studio" in client.get(result.json["url"]).text
+    assert "Studio" in client.get("/s/contacts/" + person.id).text
