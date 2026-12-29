@@ -123,3 +123,19 @@ def test_contact_whatsapp_links(chat):
     assert client.get("/s/saturation/data/lookup?id=" + key).status_code == 200
     assert whatsapp.whatsapp_phone("") == ""
     assert whatsapp.whatsapp_phone("5511975269974") == "5511975269974"
+
+
+def test_visible_profile_pictures(chat, monkeypatch):
+    client, _, prefix, session, _ = chat
+    ids = ["123@c.us", "456@lid", "789@g.us"]
+    photo = "https://pps.whatsapp.net/photo.jpg"
+    def fake(path="", body=None, binary=False):
+        if path.startswith("?"):
+            return [session]
+        assert path == "/session-id/contacts/profile-pictures?ids=123%40c.us,456%40lid,789%40g.us"
+        return {"pictures": {ids[0]: photo, ids[1]: None, ids[2]: "https://example.org/photo.jpg"}}
+    monkeypatch.setattr(whatsapp, "api", fake)
+    result = client.post(prefix+"avatars", json={"ids": ids})
+    assert result.json["pictures"] == {ids[0]: photo, ids[1]: None, ids[2]: None}
+    assert client.post(prefix+"avatars", json={"ids": ids*2}).status_code == 400
+    assert client.post(prefix+"avatars", json={"ids": ["bad/path"]}).status_code == 400

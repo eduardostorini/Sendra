@@ -8,6 +8,8 @@ from app.extensions import db
 @pytest.fixture()
 def client():
     app=create_app(TestConfig)
+    from werkzeug.security import generate_password_hash
+    app.config["REGISTRATION_CODE_HASH"] = generate_password_hash("test-registration")
     with app.app_context(): db.create_all()
     with app.test_client() as client: yield client
 
@@ -229,7 +231,7 @@ def test_registration(client):
         response = client.post("/register", data=dict(fields, keyword=code))
         assert response.status_code == 400 and "Código de acesso inválido" in response.text
         assert 'value="wrong-code"' not in response.text
-    fields["keyword"] = "muvi"
+    fields["keyword"] = "test-registration"
     for changes in (dict(confirm_password="different"),
                     dict(password="", confirm_password=""), dict(email="bad")):
         response = client.post("/register", data={**fields, **changes})
@@ -238,7 +240,7 @@ def test_registration(client):
     with client.application.app_context():
         assert not AccountUser.query.count()
     assert "Cadastro concluído" in client.post("/register", data=fields, follow_redirects=True).text
-    assert client.post("/register", data=dict(fields, email="ana@example.org")).status_code == 409
+    assert client.post("/register", data=dict(fields, email="ana@example.org")).status_code == 303
     with client.application.app_context():
         record = AccountUser.query.one()
         assert record.email == "ana@example.org"
@@ -256,8 +258,8 @@ def test_login_and_sidebar_logout(client):
 
     assert client.get("/s/contacts").location == "/login"
     assert client.get("/health").status_code == 200
-    data = dict(name="Ana Silva", email="ana@example.org", password="sample-pass",
-                confirm_password="sample-pass", keyword="muvi")
+    data = dict(name="Ana Silva", email="ana@example.org", password="sample-password",
+                confirm_password="sample-password", keyword="test-registration")
     assert client.post("/register", data={**data, "csrf_token":token(client.get("/register"))}).status_code == 303
     credentials = dict(email=data["email"], password=data["password"], csrf_token=token(client.get("/login")))
     assert client.post("/login", data=dict(credentials, password="wrong-pass")).status_code == 401
@@ -660,12 +662,12 @@ def test_no_header(client, importer):
     assert client.get(result.json["url"]).json["added"] == 2
 
 
-def test_only_primary_email_is_required(client):
+def test_contact_requires_an_identifier(client):
     from app.modules.contacts.models import Contact
 
     form = client.get("/s/contacts/new").text
-    assert form.count(" required") == 1
-    assert 'name="email" value="" required' in form
+    # Migration 0032 permits manual contacts with a phone or name only.
+    assert 'name="email" value="" required' not in form
     assert 'name="secondary_email" value="" required' not in form
     for data in ({}, {"secondary_email": "other@example.com"}, {"email": "bad"}):
         assert client.post("/s/contacts/new", data=data).status_code == 200
@@ -683,6 +685,7 @@ def test_only_primary_email_is_required(client):
         contact = Contact.query.one()
         assert not contact.first_name and not contact.secondary_email
         assert contact.full_name == contact.email
+    assert client.post("/s/contacts/new", data={"first_name":"Amy"}).status_code == 302
 
 
 def test_unsubscribed_lifecycle(client):

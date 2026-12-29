@@ -67,7 +67,9 @@ def read_replies(settings, since):
 
 def sync_replies():
     pending = (db.session.query(Enrollment).join(Sequence, Sequence.id == Enrollment.sequence_id)
-               .filter(Sequence.status == "Active", Enrollment.status.in_(("Pending", "Paused")), Enrollment.step > 0))
+               .filter(Sequence.status == "Active",
+                       Sequence.audience["stop_on_reply"].as_boolean().is_not(False),
+                       Enrollment.status.in_(("Pending", "Paused")), Enrollment.step > 0))
     blocked = []
     for account in SendingAccount.available():
         settings = account.mail_settings or {}
@@ -96,9 +98,14 @@ def sync_replies():
                 continue
             for sequence_id, contact_id in replies:
                 from app.saturation import feedback
-                feedback(contact_id, "reply", f"drip:{sequence_id}")
-                Enrollment.query.filter_by(sequence_id=sequence_id, contact_id=contact_id,
-                                           ).filter(Enrollment.status.in_(("Pending", "Paused"))).update({"status":"Replied"})
+                sequence = db.session.get(Sequence, sequence_id, populate_existing=True)
+                if not sequence or not sequence.stop_on_reply or sequence.status != "Active":
+                    continue
+                changed = Enrollment.query.filter_by(sequence_id=sequence_id, contact_id=contact_id).filter(
+                    Enrollment.status.in_(("Pending", "Paused"))
+                ).update({"status": "Replied", "finished_at": now})
+                if changed:
+                    feedback(contact_id, "reply", f"drip:{sequence_id}")
             current.mail_settings = {**settings, "imap_checked":now.isoformat()}
             db.session.commit()
         except Exception as exc:

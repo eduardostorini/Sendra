@@ -1,6 +1,6 @@
 {% extends 'layouts/base.html' %}
 {% block content %}
-<link rel="stylesheet" href="{{ url_for('static',filename='css/whatsapp.css', v='media-3') }}">
+<link rel="stylesheet" href="{{ url_for('static',filename='css/whatsapp.css', v='avatars-1') }}">
 <div id="wa" data-space="{{ space }}" data-destination='{{ destination|tojson }}'>
   <section id="waPair">
     <div class="waHero">
@@ -30,6 +30,7 @@
       <div id="waWelcome"><i data-lucide="messages-square"></i><h2>Suas conversas</h2><p>Escolha uma conversa ou inicie uma nova pelo número.</p><button class="waPrimary" id="waBegin">Nova conversa</button></div>
       <div id="waThread" hidden>
         <header><button id="waBack" title="Voltar"><i data-lucide="arrow-left"></i></button>
+          <button type="button" id="waPortrait" aria-label="Ampliar foto de perfil" disabled></button>
           <div id="waPeer" class="waGrow"></div><a id="waCRM" hidden target="_blank" rel="noopener"></a>
           <button id="waLink" title="Vincular contato da Sendra"><i data-lucide="contact-round"></i></button>
           <button id="waExpand" type="button" title="Expandir conversa" aria-label="Expandir conversa" aria-pressed="false"><i data-lucide="maximize-2"></i></button>
@@ -58,4 +59,4 @@
   <div id="waNotice" role="alert" hidden></div>
 </div>
 {% endblock %}
-{% block scripts %}<script src="{{ url_for('static',filename='js/whatsapp.js', v='media-3') }}" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ url_for('static',filename='js/whatsapp.js', v='avatars-1') }}" defer></script>{% endblock %}

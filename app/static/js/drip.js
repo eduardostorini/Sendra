@@ -1,9 +1,27 @@
-async function dripPost(url, payload) {
+async function dripPost(url, payload, signal, progress) {
     const response = await fetch(url, {
-        method:'POST',
+        method:'POST',signal,
         headers:{'Content-Type':'application/json','X-CSRFToken':document.querySelector('meta[name=csrf-token]').content},
         body:JSON.stringify(payload)
     });
+    if (response.ok && progress) {
+        const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+        let buffer = '';
+        while (true) {
+            const {value,done} = await reader.read();
+            if (done) break;
+            buffer += value;
+            const lines = buffer.split('\n');
+            buffer = lines.pop();
+            for (const line of lines) {
+                signal.throwIfAborted();
+                const step = JSON.parse(line);
+                if (step.review) return step;
+                progress(step);
+            }
+        }
+        throw new Error('Review interrupted. Please try again.');
+    }
     const result = await response.json().catch(()=>({}));
     if (!response.ok) throw new Error(result.error || 'Reload the page and try again.');
     return result;
@@ -29,14 +47,18 @@ function dripEditor() {
     const endpoint = document.querySelector('#drip').dataset.url.replace(/\/$/, '');
     let nextKey = 0;
     const email = day => ({day, subject:'', body:'', key:++nextKey});
-    const create = () => ({name:'', list_id:new URLSearchParams(location.search).get('prospect_list')||'', account_id:data.accounts[0]?.id ?? '', steps:[email(1)], status:'Draft'});
+    let countTimer, countRequest, reviewRequest, poll;
+    const prospect = Number(new URLSearchParams(location.search).get('prospect_list'));
+    const create = () => ({name:'', calendar_id:'', stop_on_reply:true, list_ids:prospect?[prospect]:[], exclude_ids:[], account_id:data.accounts[0]?.id ?? '', steps:[email(1)], status:'Draft'});
     return {
         ...data, item:create(), current:0, preview:false, busy:false,
         target:'body', dirty:false, notice:'',
+        audienceLabel:'Add a recipient list to get started.', counting:false, countReady:false,
+        reviewToken:'', reviewLabel:'',
         init() {
             const key = Number(new URLSearchParams(location.search).get('id'));
             const entry = this.items.find(item => item.id === key);
-            if (entry) this.load(entry);
+            if (entry) this.load(entry); else this.countAudience();
             this.icons();
         },
         icons() {
@@ -53,15 +75,92 @@ function dripEditor() {
             return this.accounts.find(a => a.id === Number(this.item.account_id)) ||
                 {address:'', used:0, daily_limit:0};
         },
+        get calendarHours() {
+            if (!this.item.calendar_id) return 'Every day · 24 hours';
+            const cal=this.calendars.find(c=>c.id===Number(this.item.calendar_id));
+            if (!cal) return 'Calendar unavailable';
+            const days=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+            return cal.name+' · '+Object.entries(cal.windows).map(([day,ranges])=>
+                days[day]+' '+ranges.map(range=>range.join('–')).join(', ')).join(' · ');
+        },
         get canEditContent() { return this.editable || this.item.status === 'Paused'; },
         get editable() { return this.item.status === 'Draft'; },
-        get listName() {
-            return this.lists.find(list => list.id === Number(this.item.list_id))?.name || 'Unavailable list';
+        listLabel(id) { return this.lists.find(list=>list.id===id)?.name || 'Unavailable list #'+id; },
+        get listName() { return this.item.list_ids.map(id=>this.listLabel(id)).join(', '); },
+        get enrolled() { return Object.values(this.stats[this.item.id] || {}).reduce((n,x)=>n+x,0); },
+        get finished() {
+            const row = this.stats[this.item.id] || {};
+            return this.enrolled - (row.Pending||0) - (row.Sending||0) - (row.Paused||0);
+        },
+        addList(field,select) {
+            const key=Number(select.value);
+            select.value='';
+            if (!key || this.item[field].includes(key)) return;
+            this.item[field].push(key);
+            this.dirty=true;
+            this.countAudience();
+        },
+        removeList(field,id) {
+            this.item[field]=this.item[field].filter(key=>key!==id);
+            this.dirty=true;
+            this.countAudience();
+        },
+        summary(data) {
+            const fmt = n=>n.toLocaleString('en-US');
+            return fmt(data.new+data.continuing)+' eligible contacts'+(this.item.status==='Paused'
+                ? ' · '+fmt(data.continuing)+' continuing · '+fmt(data.new)+' new' : '');
+        },
+        countAudience() {
+            clearTimeout(countTimer);
+            countRequest?.abort();
+            this.countReady=this.counting=false;
+            if (!this.canEditContent || !this.item.list_ids.length) {
+                this.audienceLabel='Add at least one recipient list.';
+                return;
+            }
+            this.counting=true;
+            this.audienceLabel='Counting unique recipients…';
+            countTimer=setTimeout(async ()=>{
+                const request=countRequest=new AbortController();
+                try {
+                    const {id,list_ids,exclude_ids}=this.item;
+                    const result=await dripPost(endpoint+'/audience',{id,list_ids,exclude_ids},request.signal);
+                    if (!request.signal.aborted) {
+                        this.audienceLabel=this.summary(result);
+                        this.countReady=true;
+                    }
+                } catch(err) {
+                    if (!request.signal.aborted) this.audienceLabel=err.message;
+                } finally {
+                    if (!request.signal.aborted) this.counting=false;
+                }
+            },300);
+        },
+        watchProgress() {
+            clearInterval(poll);
+            if (this.item.status!=='Active') return;
+            const key=this.item.id;
+            poll=setInterval(async ()=>{
+                if (document.hidden) return;
+                try {
+                    const response=await fetch(endpoint+'/'+key+'/progress',{cache:'no-store'});
+                    if (!response.ok || response.redirected) return;
+                    const result=await response.json();
+                    if (key!==this.item.id) return;
+                    this.stats[key]=result.counts;
+                    if (result.status!=='Active') {
+                        clearInterval(poll);
+                        this.notice='Campaign status changed. Reload to view the latest version.';
+                    }
+                } catch {}
+            },5000);
         },
         load(entry) {
             this.current = 0;
-            this.item = entry ? {...entry, steps:entry.steps.map(step => ({...step,key:++nextKey}))} : create();
+            this.item = entry ? {...entry, calendar_id:entry.calendar_id || '', list_ids:[...entry.list_ids], exclude_ids:[...entry.exclude_ids], steps:entry.steps.map(step => ({...step,key:++nextKey}))} : create();
             this.preview = this.dirty = false;
+            this.countAudience();
+            this.watchProgress();
             this.notice = '';
             this.target = 'body';
             history.replaceState(null,'',endpoint+(entry?'?id='+entry.id:'?new=1'));
@@ -158,6 +257,11 @@ function dripEditor() {
         post(path, payload) { return dripPost(endpoint + path, payload); },
         async save() {
             if (!this.canEditContent || this.busy) return false;
+            if (!this.item.list_ids.length) {
+                this.notice='Select at least one recipient list.';
+                return false;
+            }
+            this.item.list_id=this.item.list_ids[0];
             const invalid = this.item.steps.findIndex((step,i) => (i === 0 && !step.subject.trim()) || !step.body.trim()
                 || !Number.isInteger(step.day) || step.day>3650 || (i ? step.day<=this.item.steps[i-1].day : step.day!==1));
             if (invalid>=0) {
@@ -171,7 +275,7 @@ function dripEditor() {
             if (!this.$refs.editor.reportValidity()) return false;
             this.busy = true;
             try {
-                const entry = await this.post('',this.item);
+                const entry = await this.post('',{...this.item,calendar_id:Number(this.item.calendar_id)||null});
                 this.items = [entry,...this.items.filter(item=>item.id!==entry.id)];
                 const selected = this.current;
                 this.load(entry);
@@ -191,40 +295,56 @@ function dripEditor() {
                 this.notice = 'Draft saved. Configure Postal API, Resend API, SendGrid API or SMTP_HOST before activating the sequence.';
                 return;
             }
-            if(this.item.status==='Draft'){
-                const start=document.getElementById('drip-start');
-                const impact=document.getElementById('drip-impact');
-                if(start.dataset.sequence!==String(this.item.id)){
-                    start.value='';
-                    start.dataset.sequence=this.item.id;
-                    impact.replaceChildren();
-                }
-                let generation=0;
-                const inspect = async () => {
-                    const id=++generation;
-                    const box=document.getElementById('drip-impact');
-                    const confirm=this.$refs.confirm.querySelector('.btn.primary');
-                    confirm.disabled=true;
-                    const data=await this.post('/'+this.item.id+'/status',{
-                        revision:this.item.revision,status:'Active',preview:true,
+            this.reviewToken='';
+            this.$refs.confirm.showModal();
+            if (!this.canEditContent) return;
+            const start=document.getElementById('drip-start');
+            const box=document.getElementById('drip-impact');
+            const meter=document.getElementById('dr-review-meter');
+            start.value='';
+            box.replaceChildren();
+            const inspect=async ()=>{
+                this.cancelReview();
+                const request=reviewRequest=new AbortController();
+                meter.removeAttribute('value');
+                this.reviewLabel='Reviewing recipients…';
+                try {
+                    const data=await dripPost(endpoint+'/'+this.item.id+'/status',{
+                        revision:this.item.revision,status:'Active',preview:true,live:true,
                         start_at:start.value?new Date(start.value).toISOString():null,
                         pressure_plan:box.querySelector('select')?.value||'auto'
+                    },request.signal,step=>{
+                        meter.max=step.total||1;
+                        meter.value=step.processed;
+                        this.reviewLabel=step.processed.toLocaleString('en-US')+' of '+step.total.toLocaleString('en-US')+' new contacts reviewed';
                     });
-                    if(id!==generation)return;
-                    window.sendraImpact(box,data.impact,inspect);
-                    confirm.disabled=false;
-                };
-                start.oninput=()=>{this.$refs.confirm.querySelector('.btn.primary').disabled=true;};
-                start.onchange=()=>inspect().catch(error=>{impact.textContent=error.message;});
-                try{await inspect();}catch(err){this.notice=err.message;return;}
-            }
-            this.$refs.confirm.showModal();
+                    if (request.signal.aborted) return;
+                    meter.max=meter.value=1;
+                    this.reviewLabel=this.summary(data);
+                    if (data.impact.total) window.sendraImpact(box,data.impact,inspect);
+                    else box.replaceChildren();
+                    if (data.new+data.continuing) this.reviewToken=data.review;
+                } catch(error) {
+                    if (!request.signal.aborted) {
+                        this.reviewLabel=error.message;
+                        meter.value=0;
+                    }
+                }
+            };
+            start.oninput=()=>this.cancelReview();
+            start.onchange=inspect;
+            await inspect();
+        },
+        cancelReview() {
+            reviewRequest?.abort();
+            this.reviewToken='';
         },
         async setStatus() {
-            if (this.busy) return;
+            if (this.busy || (this.canEditContent && !this.reviewToken)) return;
             this.busy = true;
             try {
                 const updated = await this.post('/'+this.item.id+'/status',{
+                    review:this.reviewToken,
                     start_at:this.item.status==='Draft'&&document.getElementById('drip-start').value
                         ?new Date(document.getElementById('drip-start').value).toISOString():null,
                     pressure_plan:document.querySelector('#drip-impact select')?.value||'auto',

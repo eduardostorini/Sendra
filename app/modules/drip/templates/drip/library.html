@@ -29,7 +29,7 @@
           {% set row = stats.get(item.id, {}) %}
           {% set link = url_for('.editor', id=item.id) %}
           <tr>
-            <td><a href="{{ link }}">{{ item.name }}</a><small>{{ list_name }}</small>
+            <td><a href="{{ link }}">{{ item.name }}</a><small>{{ list_name }}{% if item.list_ids|length > 1 %} + {{ item.list_ids|length - 1 }} more{% endif %}{% if item.exclude_ids %} · {{ item.exclude_ids|length }} excluded lists{% endif %}</small>
               <small>{{ item.account.address if item.account else 'No sender' }}</small></td>
             <td><span class="dr-status {{ item.status|lower }}">{{ item.status }}</span></td>
             <td>{{ item.steps|length }}</td>
@@ -53,7 +53,9 @@
                 <button class="btn compact" type="submit" title="Copy as a new draft"><i data-lucide="copy"></i>Copy</button>
               </form>
               {% endif %}
-              {% if item.status in ('Active', 'Paused') %}
+              {% if item.status == 'Paused' and item.added_ids %}
+              <a class="btn compact" href="{{ link }}">Review audience</a>
+              {% elif item.status in ('Active', 'Paused') %}
               <button class="btn compact" data-url="{{ url_for('.status', key=item.id) }}"
                       data-revision="{{ item.revision }}" data-name="{{ item.name }}"
                       value="{{ 'Paused' if item.status == 'Active' else 'Active' }}">{{ 'Pause' if item.status == 'Active' else 'Resume' }}</button>

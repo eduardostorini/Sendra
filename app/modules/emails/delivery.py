@@ -1,4 +1,5 @@
 import hashlib
+import json
 from datetime import timedelta
 from app.queue_data import now, record, QueueEvent
 import uuid
@@ -7,7 +8,7 @@ from app.saturation import SaturationService, apply_queue_decision
 from ..deliverability import telemetry
 
 from celery import shared_task
-from flask import current_app, jsonify
+from flask import Response, current_app, jsonify, request, stream_with_context
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
@@ -25,12 +26,21 @@ def available_lists():
     return Segment.query.filter_by(workspace_id=workspace_key(), status="Ready").order_by(Segment.name)
 
 
-def audience(draft, segment, group_id):
+# Segment IDs are positive. Zero records an explicit workspace-wide send.
+WORKSPACE_SEND = 0
+
+
+def audience(draft, selection, group_id, exclusions=()):
     suppressed = GlobalSuppression.suppresses_contact()
-    query = select(Contact.id, Contact.email).join(
-        Membership, Membership.contact_id == Contact.id
-    ).where(
-        Membership.segment_id == segment.id,
+    query = select(Contact.id, Contact.email)
+    if selection:
+        sources = select(Membership.contact_id, func.min(Membership.segment_id).label("source")).where(
+            Membership.segment_id.in_(selection)).group_by(Membership.contact_id).subquery()
+        query = query.join(sources, sources.c.contact_id == Contact.id).add_columns(sources.c.source)
+    else:
+        query = query.add_columns(db.literal(WORKSPACE_SEND))
+    query = query.where(
+        func.trim(Contact.email) != "",
         Contact.workspace_id == draft.workspace_id,
         Contact.deleted_at.is_(None),
         Contact.email.isnot(None), Contact.email_status.notin_(["Invalid", "Bounced"]),
@@ -45,26 +55,35 @@ def audience(draft, segment, group_id):
     if not draft.include_unsubscribed:
         query = query.where(Contact.subscription_status.notin_(["Unsubscribed", "Manually Unsubscribed"]))
     query = query.order_by(Contact.id)
-    if not group_id:
-        return db.session.execute(query).all(), 0
-
     # Compare the address used at send time, even if its contact has since changed.
     reserved = select(CampaignDelivery.contact_id).where(
         CampaignDelivery.send_group_id == group_id,
         CampaignDelivery.status.notin_(("Failed", "Cancelled")),
         func.lower(func.trim(CampaignDelivery.address)) == func.lower(func.trim(Contact.email)),
-    ).exists()
+    ).exists() if group_id else db.literal(False)
     recipients = []
-    seen = set()
+    origins = {}
+    seen = set(db.session.scalars(select(func.lower(func.trim(CampaignDelivery.address))).where(
+        CampaignDelivery.campaign_id == draft.id, CampaignDelivery.status != "Failed")))
+    excluded = set()
+    if exclusions:
+        addresses = select(Contact.email).join(Membership, Membership.contact_id == Contact.id).where(
+            Membership.segment_id.in_(exclusions), Contact.workspace_id == draft.workspace_id,
+            Contact.deleted_at.is_(None), Contact.email.isnot(None))
+        excluded = {email.strip().lower() for email in db.session.scalars(addresses)}
+    removed = set()
     skipped = 0
-    for key, address, used in db.session.execute(query.add_columns(reserved)):
+    for key, address, source, used in db.session.execute(query.add_columns(reserved)):
         normalized = address.strip().lower()
-        if used or normalized in seen:
+        if normalized in excluded:
+            removed.add(normalized)
+        elif used or normalized in seen:
             skipped += 1
         else:
             seen.add(normalized)
+            origins[key] = source
             recipients.append((key, address))
-    return recipients, skipped
+    return recipients, skipped, origins, len(removed)
 
 
 def send_test(draft, address):
@@ -85,7 +104,9 @@ def send_test(draft, address):
     return jsonify(sent=address)
 
 
-def empty_audience_message(draft, segment):
+def empty_audience_message(draft, selection):
+    if len(selection) != 1:
+        return "No eligible contacts remain after exclusions and previous sends."
     # A delivery in another list also counts for this campaign.
     total, sent, pending = db.session.execute(select(
         func.count(),
@@ -94,7 +115,7 @@ def empty_audience_message(draft, segment):
     ).select_from(Membership).join(Contact, Contact.id == Membership.contact_id).outerjoin(
         CampaignDelivery, db.and_(CampaignDelivery.contact_id == Contact.id,
                                   CampaignDelivery.campaign_id == draft.id)
-    ).where(Membership.segment_id == segment.id, Contact.workspace_id == draft.workspace_id,
+    ).where(Membership.segment_id == selection[0], Contact.workspace_id == draft.workspace_id,
             Contact.deleted_at.is_(None))).one()
     if not total:
         return "This list has no active contacts. Add contacts or choose another list."
@@ -106,31 +127,51 @@ def empty_audience_message(draft, segment):
     return details
 
 
-def send_list(draft, segment, confirmation, group_id=None, scheduled_at=None, pressure_plan="auto"):
-    from app.saturation_views import simulate
-    recipients, skipped = audience(draft, segment, group_id)
-    signature = hashlib.sha256(str((draft.id, draft.revision, segment.id, group_id, scheduled_at, pressure_plan, recipients)).encode()).hexdigest()
+def send_list(draft, selection, confirmation, group_id=None, scheduled_at=None, pressure_plan="auto", exclusions=()):
+    from app.saturation_views import simulate, simulation_steps
+    recipients, skipped, origins, removed = audience(draft, selection, group_id, exclusions)
+    source = selection[0] if len(selection) == 1 else None
+    def signature(planned):
+        payload = (draft.id, draft.revision, selection, exclusions, group_id, scheduled_at, pressure_plan,
+                   [(key, address, key in planned) for key, address in recipients])
+        return hashlib.sha256(str(payload).encode()).hexdigest()
+
     problems = []
     if not recipients:
-        if skipped:
-            problems.append("All eligible addresses are already reserved or sent in this Send Group.")
+        if removed:
+            problems.append("No recipients remain after exclusions.")
+        elif skipped:
+            problems.append("All eligible addresses are already reserved or sent.")
         else:
-            problems.append(empty_audience_message(draft, segment))
+            problems.append(empty_audience_message(draft, selection))
     if not draft.subject or not draft.from_address:
         problems.append("Enter a subject and From address before sending.")
     if not configured(find_account(draft.from_address)):
         problems.append("Configure Postal API, Resend API, SendGrid API or SMTP_HOST on the web server and worker to send email.")
     problem = " ".join(problems)
     if confirmation is None:
-        impact = simulate(recipients, draft, segment.id, scheduled_at, pressure_plan)
-        return jsonify(impact=impact, count=len(recipients), confirmation=signature, problem=problem, group_skipped=skipped)
+        def review():
+            yield dict(processed=0, total=len(recipients), planned=0)
+            for step in simulation_steps(recipients, draft, source, scheduled_at, pressure_plan):
+                if "result" not in step:
+                    yield step
+                    continue
+                impact = step["result"]
+                yield dict(impact=impact, count=len(recipients), planned=sum(impact["forecast"].values()),
+                           confirmation=signature(step["planned_ids"]), problem=problem, group_skipped=skipped, list_excluded=removed)
+        if request.form.get("live") == "1":
+            lines = (json.dumps(step) + "\n" for step in review())
+            return Response(stream_with_context(lines), mimetype="application/x-ndjson",
+                            headers={"X-Accel-Buffering": "no", "Cache-Control": "no-store"})
+        return jsonify(list(review())[-1])
     if problem:
         return jsonify(error=problem), 400
-    if confirmation != signature:
-        return jsonify(error="The recipient list changed. Review the count again."), 409
 
     try:
-        planned = simulate(recipients, draft, segment.id, scheduled_at, pressure_plan, enqueue=True)
+        planned = simulate(recipients, draft, source, scheduled_at, pressure_plan, enqueue=True)
+        if confirmation != signature(planned):
+            db.session.rollback()
+            return jsonify(error="The recipient list changed. Review the count again."), 409
         recipients = [(key,email) for key,email in recipients if key in planned]
         if not recipients:
             db.session.rollback()
@@ -146,7 +187,7 @@ def send_list(draft, segment, confirmation, group_id=None, scheduled_at=None, pr
                                   level="QUEUED", message=f"{len(recipients)} messages queued · {draft.internal_name}"))
         db.session.execute(db.insert(CampaignDelivery), [
             dict(campaign_id=draft.id, contact_id=key, address=email, revision=draft.revision,
-                 segment_id=segment.id, send_group_id=group_id, status="Queued", batch=batch,
+                 segment_id=origins[key], send_group_id=group_id, status="Queued", batch=batch,
                  scheduled_at=planned[key])
             for key, email in recipients
         ])
@@ -208,7 +249,8 @@ def deliver_list(batch):
                 raise ValueError("Campaign changed")
             if (not contact or contact.deleted_at or contact.email_status in ("Bounced", "Invalid")
                     or contact.subscription_status in ("Blocked", "Blacklisted") or GlobalSuppression.matches(job.address) or contact.workspace_id != draft.workspace_id
-                    or contact.email != job.address or not db.session.get(Membership, (job.segment_id, contact_id))):
+                    or contact.email != job.address or (job.segment_id != WORKSPACE_SEND and
+                    not db.session.get(Membership, (job.segment_id, contact_id)))):
                 raise ValueError("Recipient changed")
             extra = db.session.get(SegmentAttributes, contact_id)
             if draft.workspace_id not in workspace_fields:

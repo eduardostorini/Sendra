@@ -8,3 +8,13 @@ sendra.db
 
 
 mapleads/
+
+uploads
+outputs
+.env.*
+*.pem
+*.key
+*.db
+*.log
+instance
+.ruff_cache

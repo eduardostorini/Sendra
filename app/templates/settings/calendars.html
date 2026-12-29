@@ -1,0 +1,88 @@
+{% extends "layouts/base.html" %}
+{% block content %}
+<link rel="stylesheet" href="{{url_for('static',filename='css/settings.css')}}">
+<link rel="stylesheet" href="{{url_for('static',filename='css/calendars.css',v='weekly1')}}">
+<div class="pref-layout">
+{% include 'partials/settings_nav.html' %}
+<section class="pref-content cal" aria-labelledby="cal-title">
+  <header class="pref-heading">
+    <span><i data-lucide="calendar-days"></i></span>
+    <div><small>Settings &nbsp; / &nbsp; Automation</small><h1 id="cal-title">Calendars</h1></div>
+    {% if current %}
+    <a class="btn cal-new" href="{{url_for('calendars.page')}}"><i data-lucide="plus"></i>New calendar</a>
+    {% endif %}
+  </header>
+  {% if calendars %}
+  <label class="cal-picker">{{ "Editing" if current else "Open" }}
+    <select aria-label="Select calendar" id="cal-picker">
+      {% if not current %}<option value="" disabled selected>Choose a saved calendar…</option>{% endif %}
+      {% for cal in calendars %}<option value="{{url_for('calendars.page',id=cal.id)}}" {{'selected' if current and current.id==cal.id}}>{{cal.name}}</option>{% endfor %}
+    </select>
+  </label>
+  {% endif %}
+  <form class="cal-form" method="post" action="{{url_for('calendars.page')}}">
+    <input type="hidden" name="csrf_token" value="{{csrf_token()}}">
+    {% if current %}<input type="hidden" name="id" value="{{current.id}}">{% endif %}
+    {% if error %}<p class="cal-alert" role="alert">{{error}}</p>{% endif %}
+    <div class="cal-sheet">
+      <div class="cal-meta">
+        <label>Calendar name<input name="name" required maxlength="100" value="{{name}}" placeholder="e.g. Sales team hours" autocomplete="off"></label>
+        <div>Time zone<span><i data-lucide="globe-2"></i>{{zone|replace('_',' ')}}</span></div>
+      </div>
+      <div class="cal-week-head">
+        <div><h2>Weekly sending hours</h2><small id="cal-summary" aria-live="polite"></small></div>
+        <div class="cal-presets" aria-label="Select sending days">
+          <button type="button" data-preset="5">Weekdays</button>
+          <button type="button" data-preset="7">Every day</button>
+        </div>
+      </div>
+      <div class="cal-week">
+      {% for day in days %}
+        {% set i=loop.index0 %}{% set ranges=week.get(i|string,[]) %}
+        <div class="cal-row" data-day="{{day}}">
+          <label class="cal-day"><input type="checkbox" role="switch" name="open_{{i}}" {{'checked' if ranges}}>{{day}}</label>
+          <div class="cal-ranges">
+          {% for start,end in ranges or [('09:00','18:00')] %}
+            <div class="cal-range">
+              <input aria-label="{{day}} start" type="time" name="start_{{i}}" required value="{{start}}">
+              <small>to</small>
+              <input aria-label="{{day}} end" type="time" name="end_{{i}}" required value="{{end}}">
+              <button type="button" class="cal-remove" aria-label="Remove time range" title="Remove time range"><i data-lucide="x"></i></button>
+            </div>
+          {% endfor %}
+            <span class="cal-off">Off</span>
+          </div>
+          <div class="cal-visual"><div class="cal-track" aria-hidden="true"></div><small></small></div>
+          <div class="cal-actions">
+            <button type="button" class="cal-add" title="Add time range" aria-label="Add time range to {{day}}"><i data-lucide="plus"></i></button>
+            <button type="button" class="cal-copy" title="Copy hours to other days" aria-label="Copy {{day}} hours"><i data-lucide="copy"></i></button>
+          </div>
+          <small class="cal-error" role="alert" hidden></small>
+        </div>
+      {% endfor %}
+      </div>
+      <div class="cal-help"><i data-lucide="info"></i><small>{{'Changes apply to all drip campaigns using this calendar.' if current else 'Save this calendar, then select it in a drip campaign.'}} Use + for another time range or the copy icon to reuse hours.</small></div>
+    </div>
+    <div class="cal-footer">
+      <small role="status" id="cal-status"></small>
+      <button class="btn cal-reset" type="reset">Reset</button>
+      <button class="btn primary" type="submit"><i data-lucide="check"></i>Save calendar</button>
+    </div>
+  </form>
+  <dialog id="cal-dialog" aria-labelledby="cal-copy-title">
+    <h2 id="cal-copy-title">Copy hours</h2>
+    <p id="cal-source"></p>
+    <div class="cal-presets">
+      <button type="button" data-copy="5">Weekdays</button>
+      <button type="button" data-copy="7">All other days</button>
+    </div>
+    <div class="cal-destinations">
+    {% for day in days %}<label><input type="checkbox" value="{{loop.index0}}">{{day}}</label>{% endfor %}
+    </div>
+    <small>Selected days will be turned on and their current hours replaced.</small>
+    <div class="cal-dialog-buttons"><button class="btn" id="cal-cancel">Cancel</button><button class="btn primary" id="cal-apply">Apply hours</button></div>
+  </dialog>
+</section>
+</div>
+{% endblock %}
+{% block scripts %}<script defer src="{{url_for('static',filename='js/calendars.js',v='weekly1')}}"></script>{% endblock %}

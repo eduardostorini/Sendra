@@ -11,10 +11,12 @@ from app.extensions import db, workspace_key
 from app.modules.companies.routes import company_members
 from app.modules.contacts.company_sync import workspace_domains
 from app.modules.contacts.models import Contact, ContactActivity, Tag
+from app.modules.contacts.role_emails import role_column
 from .models import Membership, Segment, SegmentAttributes
 
 CONTACT = {
     "first_name": "First Name", "last_name": "Last Name", "email": "Email",
+    "role_based_email": "Role-Based Emails",
     "non_free_email": "Não Email Gratuitos",
     "email_domain": "Email Domain", "email_status": "Email Status", "phone": "Phone",
     "mobile_phone": "Mobile", "address": "Address Line 1", "city": "City", "country": "Country",
@@ -67,7 +69,7 @@ EVENT_KEYS = {"asset_download": "asset", "email_read": "email", "email_sent": "e
               "visit": "url", "landing": "url", "page_title": "title"}
 DATES = {"created_at", "updated_at", "last_active", "identified", "attribution_date"}
 NUMBERS = {"points", "annual_revenue", "employee_count", "sessions", "reads", "visits"}
-FLAGS = {"non_free_email", "bounced", "unsubscribed", "sms_bounced", "sms_unsubscribed", "manual_email",
+FLAGS = {"role_based_email", "non_free_email", "bounced", "unsubscribed", "sms_bounced", "sms_unsubscribed", "manual_email",
          "manual_sms", "click", "email_clicked", "sms_clicked", "push_sent"}
 BEHAVIOR = {key: label for key, (label, _) in EVENTS.items()}
 for key in ("email_clicked", "sms_clicked", "email_read", "email_sent", "visit"):
@@ -251,6 +253,9 @@ def matching_contacts(segment):
         if key == "segment":
             member = exists().where(Membership.contact_id == Contact.id, Membership.segment_id == int(rule["value"]))
             predicates.append(member if rule["operator"] == "is in" else ~member)
+            continue
+        if key == "role_based_email":
+            predicates.append(role_column(segment.workspace_id).is_(rule["operator"] == "is true"))
             continue
         if key == "non_free_email":
             predicates.append(non_free_email(segment.workspace_id, rule["operator"]))

@@ -1,0 +1,147 @@
+{% extends "layouts/base.html" %}
+{% macro link(p, key=none, mode=none) %}{{ url_for('mail_box.index',account=account.id,page=p,q=q,unread=unread if mode is none else mode,key=key) }}{% endmacro %}
+{% macro icon(name) %}<i data-lucide="{{name}}" aria-hidden="true"></i>{% endmacro %}
+{% macro avatar(row) %}<span class="mb-avatar" style="--h:{{(row.address|length * 47) % 360}}">{{row.address[:1]|upper}}</span>{% endmacro %}
+{% block content %}
+<style>
+.mb{height:calc(100dvh - 120px);min-height:540px;display:flex;flex-direction:column;gap:16px;--edge:1px solid var(--border);--accent:color-mix(in srgb,var(--orange) 80%,var(--text));overflow-wrap:anywhere}
+.mb :is(h1,h2,h3,p,pre){margin:0}
+.mb h1{font-size:25px;letter-spacing:-1px}
+.mb h2{font-size:21px;letter-spacing:-.5px}
+.mb svg{width:17px;height:17px;flex:none}
+.mb :is(button,select,input){background:var(--card);border:var(--edge);border-radius:9px;padding:10px 12px;min-width:0;font-size:13px;max-width:100%}
+.mb :is(select,button){cursor:pointer}
+.mb-line,.mb-tool,.mb-tabs,.mb-center,.mb-avatar{display:flex;align-items:center;gap:10px;min-width:0}
+.mb-spread{justify-content:space-between}
+.mb :is(small,time,.mb-muted){color:var(--muted);font-size:12px;line-height:1.6}
+.mb-tool{justify-content:center;width:36px;height:36px;flex:none;border-radius:9px;color:var(--muted)}
+.mb-tool:hover,.mb button:hover,.mb-row:hover{background:var(--bg);color:var(--text)}
+.mb-frame{display:grid;grid-template-columns:clamp(310px,35%,430px) minmax(0,1fr);flex:1;min-height:0;background:var(--card);border:var(--edge);border-radius:16px;box-shadow:var(--shadow);overflow:hidden}
+.mb-list,.mb-reader{display:flex;flex-direction:column;min-height:0;min-width:0}
+.mb-list{border-right:var(--edge)}
+.mb-search{margin:16px 16px 0;background:var(--bg);border:var(--edge);border-radius:10px;padding:0 11px;color:var(--muted);gap:6px}
+.mb-search input{background:transparent;border:0;flex:1;color:var(--text);padding:11px 2px}
+.mb-search button{border:0;background:transparent;padding:5px;display:flex}
+.mb-tabs{padding:0 16px;gap:22px;border-bottom:var(--edge)}
+.mb-tabs a{font-size:13px;font-weight:600;padding:16px 0 13px;color:var(--muted);border-bottom:2px solid transparent}
+.mb-tabs a[aria-current]{border-color:var(--orange);color:var(--accent)}
+.mb-scroll{flex:1;overflow:auto;min-height:0}
+.mb-row{display:flex;gap:12px;padding:17px 16px;border-bottom:var(--edge);align-items:flex-start}
+.mb-row[aria-current]{background:var(--soft);box-shadow:inset 3px 0 var(--orange)}
+.mb-avatar{justify-content:center;width:38px;height:38px;flex:none;border-radius:50%;font-weight:700;background:hsl(var(--h) 65% 92%);color:hsl(var(--h) 55% 32%)}
+.mb-info{flex:1;min-width:0;display:grid;gap:5px}
+.mb-info :is(b,small,.mb-subject){white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.mb-subject{font-size:13px}
+.mb time{white-space:nowrap}
+.mb-count{border-radius:7px;background:var(--soft);color:var(--accent);font-size:12px;font-weight:700;padding:4px 8px}
+.mb-pager,.mb-bar{padding:8px 16px}
+.mb-pager{border-top:var(--edge)}
+.mb-bar{border-bottom:var(--edge)}
+.mb-center{flex:1;flex-direction:column;justify-content:center;text-align:center;padding:32px 20px;min-height:190px}
+.mb-center>svg{width:62px;height:62px;padding:16px;border-radius:18px;background:var(--soft);color:var(--orange);margin-bottom:8px}
+.mb-center p{max-width:320px;color:var(--muted);line-height:1.6;font-size:13px}
+.mb-letter{padding:clamp(18px,3vw,38px)}
+.mb-from{margin:24px 0;flex-wrap:wrap}
+.mb-crm a,.mb-center a{color:var(--accent);font-weight:600;font-size:13px}
+.mb pre{white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.75 Inter,sans-serif;margin-bottom:28px}
+.mb-crm{border-top:var(--edge);padding:18px 22px;display:grid;gap:10px}
+.mb-crm form{flex-wrap:wrap}
+.mb-crm select{flex:1 1 125px}
+.mb button.mb-primary{background:var(--orange);color:white;border:0;font-weight:600}
+.mb button.mb-primary:hover{filter:brightness(.93)}
+.mb [role=alert]{color:var(--accent)}
+.mb-account{max-width:55%}
+@media(max-width:1040px){
+.mb-frame{grid-template-columns:1fr}
+.mb-open .mb-list,.mb-frame:not(.mb-open) .mb-reader{display:none}
+.mb-list{border:0}
+.mb{height:calc(100dvh - 105px);min-height:500px;gap:12px}
+.mb h1{font-size:21px}
+.mb-crm{padding:12px}
+.mb-reader{overflow:auto}
+.mb-letter{flex:none}
+.mb-account{max-width:57%;gap:2px}
+.mb-account select{padding:8px 4px}
+.mb-count{display:none}
+}
+</style>
+<div class="mb">
+<div class="mb-line mb-spread">
+<div class="mb-line"><h1>Mail Box</h1>{% if account %}<span class="mb-count" title="Respostas nesta página">{{rows|length}}</span>{% endif %}</div>
+{% if account %}
+<form class="mb-line mb-account">
+<input type="hidden" name="unread" value="{{unread}}">
+<select name="account" aria-label="Conta de e-mail" onchange="this.form.submit()">{% for a in accounts.values() %}<option value="{{a.id}}" {{ 'selected' if a.id==account.id }}>{{a.address}}</option>{% endfor %}</select>
+<a class="mb-tool" href="{{link(page)}}" title="Atualizar caixa de entrada" aria-label="Atualizar">{{icon('refresh-cw')}}</a>
+</form>
+{% endif %}
+</div>
+{% if not account %}
+<div class="mb-center">{{icon('mail-plus')}}<h2>Conecte sua caixa de entrada</h2><p>Configure o IMAP para consultar as respostas dos seus contatos.</p><a href="{{settings_url('email-accounts')}}">Configurar contas de e-mail →</a></div>
+{% else %}
+{% if error %}<p role="alert">{{error}}</p>{% endif %}
+<div class="mb-frame {{'mb-open' if detail}}">
+<div class="mb-list">
+<form class="mb-line mb-search">
+<input type="hidden" name="account" value="{{account.id}}"><input type="hidden" name="unread" value="{{unread}}">
+{{icon('search')}}<input type="search" name="q" value="{{q}}" maxlength="150" placeholder="Buscar nesta página" aria-label="Buscar nome, e-mail ou assunto nesta página">
+{% if q %}<a href="{{url_for('mail_box.index',account=account.id,page=page,unread=unread)}}" aria-label="Limpar busca">{{icon('x')}}</a>{% endif %}
+<input type="hidden" name="page" value="{{page}}"><button aria-label="Buscar">{{icon('arrow-right')}}</button>
+</form>
+<div class="mb-tabs"><a href="{{link(1,none,1)}}" {% if unread %}aria-current="page"{% endif %}>Não lidas</a><a href="{{link(1,none,0)}}" {% if not unread %}aria-current="page"{% endif %}>Todas as respostas</a></div>
+<nav class="mb-scroll" aria-label="Respostas de contatos">
+{% for row in rows %}
+{% set person=row.contacts.values()|first %}
+<a class="mb-row" href="{{link(page,row.key)}}" {% if row==detail %}aria-current="true"{% endif %}>
+{{avatar(row)}}<span class="mb-info">
+<span class="mb-line mb-spread"><b>{{(person.first_name ~ ' ' ~ (person.last_name or ''))|trim or row.address}}</b><time title="{{row.date}}">{{row.date[:16]}}</time></span>
+<span class="mb-subject">{{row.subject}}</span><small>{{row.address}}</small></span></a>
+{% else %}
+<div class="mb-center">{{icon('inbox')}}<h3>{{'Nenhum resultado' if q else 'Nenhuma resposta nesta página'}}</h3><p>Somente respostas de contatos cadastrados aparecem aqui.</p>
+{% if q %}<a href="{{url_for('mail_box.index',account=account.id,page=page,unread=unread)}}">Limpar busca</a>{% elif unread %}<a href="{{link(1,none,0)}}">Ver todas as respostas</a>{% endif %}</div>
+{% endfor %}
+</nav>
+<div class="mb-line mb-spread mb-pager"><small>Página {{page}} · {{rows|length}} {{'resposta' if rows|length==1 else 'respostas'}}</small><div class="mb-line">
+{% if page>1 %}<a class="mb-tool" href="{{link(page-1)}}" aria-label="Anterior">{{icon('chevron-left')}}</a>{% endif %}
+{% if more %}<a class="mb-tool" href="{{link(page+1)}}" aria-label="Próxima">{{icon('chevron-right')}}</a>{% endif %}
+</div></div>
+</div>
+<article class="mb-reader">
+<div class="mb-line mb-spread mb-bar"><span class="mb-line mb-muted">{{icon('mail')}} Caixa de entrada</span>
+{% if detail %}<a class="mb-tool" href="{{link(page)}}" aria-label="Voltar à lista" title="Voltar à lista">{{icon('x')}}</a>{% else %}<span class="mb-line mb-muted" style="height:36px">{{icon('eye-off')}} Sem marcar como lida</span>{% endif %}</div>
+{% if detail %}
+<div class="mb-scroll mb-letter">
+<h2>{{detail.subject}}</h2>
+<div class="mb-line mb-from">{{avatar(detail)}}<div class="mb-info"><strong>{{detail.address}}</strong><small>Para {{account.address}}</small></div><small>{{detail.date}}</small></div>
+<pre>{{detail.body}}</pre>
+<small>Prévia de até 256 KB. A leitura no servidor permanece inalterada.</small>
+</div>
+<div class="mb-crm">
+<div class="mb-line" style="flex-wrap:wrap">{{icon('contact')}}{% for c in detail.contacts.values() %}<a href="{{url_for('contacts.detail',contact_id=c.id)}}">{{c.first_name}} {{c.last_name or ''}} · Ver cadastro ↗</a>{% endfor %}</div>
+<form class="mb-line" method="post">
+<input type="hidden" name="csrf_token" value="{{csrf_token()}}">
+<select name="contact" aria-label="Contato">{% for c in detail.contacts.values() %}<option value="{{c.id}}">{{c.first_name}} {{c.last_name or ''}} · {{c.email or c.secondary_email}}</option>{% endfor %}</select>
+<select name="deal" aria-label="Deal"><option value="">Somente contato</option>{% for d in deals %}<option value="{{d.id}}">{{d.name}} · #{{d.id}}</option>{% endfor %}</select>
+<button class="mb-primary">Vincular resposta</button>
+</form>
+<small>O histórico recebe remetente, assunto e data. Selecionar um deal também adiciona o contato a ele.</small>
+</div>
+{% else %}
+<div class="mb-center">{{icon('mail-open')}}<h2>Selecione uma resposta</h2><p>Abra uma resposta para ver a mensagem e vinculá-la a um contato ou deal.</p></div>
+{% endif %}
+</article>
+</div>
+{% endif %}
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+document.querySelectorAll('.mb time').forEach(el=>{
+ const date=new Date(el.title), now=new Date()
+ if(!isNaN(date)) el.textContent=date.toDateString()===now.toDateString()?date.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}):date.toLocaleDateString('pt-BR',{day:'2-digit',month:'short'})
+})
+const activeMail=document.querySelector('.mb-row[aria-current]')
+if(activeMail) activeMail.parentElement.scrollTop=activeMail.offsetTop-activeMail.parentElement.offsetTop-80
+</script>
+{% endblock %}
+

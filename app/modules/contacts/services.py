@@ -5,6 +5,7 @@ from app.modules.segments.models import Membership, Segment, SegmentAttributes
 from sqlalchemy.orm import with_expression
 from app.modules.tables import apply_filters, day_value, ordering
 from .models import Contact, ContactActivity, GlobalSuppression, Tag
+from .role_emails import role_column
 from .validators import normalize_email
 from .email_validation import last_check
 from .custom_fields import save_attributes
@@ -26,6 +27,7 @@ def contact_columns():
         (db.and_(Contact.city != "", Contact.country != ""), ", "), else_=""
     ) + func.coalesce(Contact.country, "")
     return {
+        "role_based_email": db.case({True: "Yes", False: "No"}, value=role_column(workspace_key())),
         "first_name": name, "email": Contact.email, "company_name": Contact.company_name,
         "job_title": Contact.job_title, "location": location, "city": Contact.city,
         "country": Contact.country, "lifecycle_status": Contact.lifecycle_status,

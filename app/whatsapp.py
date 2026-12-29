@@ -294,6 +294,16 @@ def operate(space, token, action):
         if not isinstance(offset, int) or offset < 0:
             raise GatewayError(400)
         return {"items": api(f"{prefix}/{action}?limit=1000&offset={offset}")}
+    if action == "avatars":
+        ids = data.get("ids")
+        if not isinstance(ids, list) or not 1 <= len(ids) <= 5:
+            raise GatewayError(400)
+        ids = list(dict.fromkeys(chat_id(value) for value in ids))
+        pictures = api(prefix + "/contacts/profile-pictures?ids=" +
+                       ",".join(component(value) for value in ids))["pictures"]
+        return {"pictures": {key: url if isinstance(url, str) and re.match(
+            r"^https://(?:[a-z0-9-]+\.)+(?:whatsapp\.net|fbcdn\.net)/", url, re.I
+        ) else None for key, url in pictures.items() if key in ids}}
     if action == "resolve":
         phone = str(data.get("phone", ""))
         if not re.fullmatch(r"[1-9]\d{7,14}", phone):

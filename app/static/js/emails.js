@@ -595,15 +595,69 @@
         let requestId = 0;
         let sending = false;
 
-        function listRequest() {
+        const all = $('#use-workspace');
+        const chosen = new Set();
+        const excluded = new Set();
+        const excludeList = $('#exclude-list');
+        const meter = $('#audience-progress');
+        const note = $('#audience-note');
+        const impact = $('#mail-impact');
+        const fmt = n => n.toLocaleString('en-US');
+        let controller, timer;
+        function addList(picker = list, selected = chosen, container = "#chosen-lists") {
+            if (!picker.value) return;
+            const option = picker.selectedOptions[0];
+            selected.add(option.value);
+            option.disabled = true;
+            picker.value = '';
+            const chip = document.createElement('button');
+            chip.type = 'button';
+            chip.textContent = option.textContent + '  ×';
+            chip.ariaLabel = 'Remove ' + option.textContent;
+            chip.onclick = () => {
+                if (sending) return;
+                selected.delete(option.value);
+                option.disabled = false;
+                chip.remove();
+                review();
+            };
+            $(container).append(chip);
+        }
+        async function listRequest(token, signal) {
             const body = new FormData();
-            body.set('segment',list.value);
-            body.set('pressure_plan',document.querySelector('#mail-impact select')?.value||'auto');
+            body.set('scope',all.checked ? 'workspace' : 'lists');
+            for (const id of excluded) body.append('exclude_segment',id);
+            if (!all.checked) for (const id of chosen) body.append('segment',id);
+            body.set('pressure_plan',impact.querySelector('select')?.value||'auto');
             body.set('send_group',group.value);
             if (schedule.value) body.set('schedule',schedule.value);
             body.set('revision',message.revision);
-            if (confirmation) body.set('confirmation',confirmation);
-            return send(root.dataset.save.replace(/\/save$/, '/send-list'),body);
+            const url = root.dataset.save.replace(/\/save$/, '/send-list');
+            if (token) {
+                body.set('confirmation',token);
+                return send(url,body);
+            }
+            body.set('live','1');
+            const response = await fetch(url,{method:'POST',body,signal,headers:{'X-CSRFToken':csrf}});
+            if (!response.ok) throw new Error((await response.json()).error);
+            const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+            let buffer = '';
+            while (true) {
+                const {done,value} = await reader.read();
+                if (done) break;
+                buffer += value;
+                const lines = buffer.split('\n');
+                buffer = lines.pop();
+                for (const line of lines) {
+                    signal.throwIfAborted();
+                    const step = JSON.parse(line);
+                    if (step.confirmation) return step;
+                    meter.max = step.total || 1;
+                    meter.value = step.processed;
+                    count.textContent = fmt(step.processed)+' of '+fmt(step.total)+' reviewed · '+fmt(step.planned)+' planned';
+                }
+            }
+            throw new Error('The count was interrupted. Update your selection to try again.');
         }
 
         $('#send-list').onclick = async () => {
@@ -613,48 +667,76 @@
             }
             $('#campaign-subject').textContent = message.subject || '(No subject)';
             modal.showModal();
-            list.onchange();
+            addList();
+            review();
         };
-        schedule.oninput = group.onchange = list.onchange = async () => {
+        function review() {
+            if (sending) return;
             const id = ++requestId;
+            controller?.abort();
+            clearTimeout(timer);
             confirmation = '';
             confirm.disabled = true;
             confirm.textContent = 'Send campaign';
-            problem.textContent = '';
-            count.textContent = '';
-            if (!list.value) return;
-            count.textContent = 'Counting recipients…';
-            try {
-                const data = await listRequest();
-                if (id !== requestId) return;
-                count.textContent = data.count + ' eligible contacts · Already queued or sent contacts excluded.';
-                if (group.value) count.textContent += ' Send Group: ' + data.group_skipped + ' duplicates excluded.';
-                if (message.bcc) count.textContent += ' Bcc on every email: ' + message.bcc;
-                if (message.include_unsubscribed) count.textContent += ' Unsubscribed contacts included.';
-                problem.textContent = data.problem;
-                window.sendraImpact(document.querySelector('#mail-impact'),data.impact,()=>list.onchange());
-                confirmation = data.confirmation;
-                confirm.disabled = !!data.problem || !data.count;
-                confirm.textContent = 'Send to ' + data.count;
-            } catch (err) {
-                if (id !== requestId) return;
-                count.textContent = '';
-                problem.textContent = err.message;
+            problem.textContent = note.textContent = '';
+            impact.hidden = true;
+            $('#campaign-lists').hidden = all.checked;
+            if (!all.checked && !chosen.size) {
+                meter.value = 0;
+                count.textContent = 'Add a list to count recipients.';
+                return;
             }
-        };
+            meter.removeAttribute('value');
+            count.textContent = 'Finding unique contacts…';
+            timer = setTimeout(async () => {
+                controller = new AbortController();
+                try {
+                    const data = await listRequest(null,controller.signal);
+                    if (id !== requestId) return;
+                    meter.max = meter.value = 1;
+                    count.textContent = fmt(data.planned)+(data.planned===1?' recipient':' recipients')+' · '+fmt(data.count)+' reviewed';
+                    note.textContent = (all.checked ? 'Entire workspace' : chosen.size+(chosen.size===1?' list':' lists'))+
+                        ' · '+fmt(data.group_skipped)+' duplicate or reserved addresses skipped.';
+                    if (excluded.size) note.textContent += ' Excluded by list: '+fmt(data.list_excluded)+'.';
+                    if (message.include_unsubscribed) note.textContent += ' The option to include unsubscribed contacts is enabled.';
+                    if (message.bcc) note.textContent += ' Bcc on every email: '+message.bcc;
+                    problem.textContent = data.problem;
+                    impact.hidden = false;
+                    window.sendraImpact(impact,data.impact,review);
+                    confirmation = data.confirmation;
+                    confirm.disabled = !!data.problem || !data.planned;
+                    confirm.textContent = (schedule.value ? 'Schedule for ' : 'Send to ')+fmt(data.planned);
+                } catch (err) {
+                    if (id !== requestId) return;
+                    meter.value = 0;
+                    count.textContent = 'Could not count recipients.';
+                    problem.textContent = err.message;
+                }
+            },250);
+        }
+        list.onchange = () => { addList(); review(); };
+        excludeList.onchange = () => { addList(excludeList, excluded, '#excluded-lists'); review(); };
+        schedule.oninput = group.onchange = all.onchange = $('#use-lists').onchange = review;
         $('#cancel-send').onclick = () => modal.close();
+        modal.onclose = () => {
+            ++requestId;
+            clearTimeout(timer);
+            controller?.abort();
+            $('#use-lists').checked = true;
+        };
         modal.oncancel = event => { if (sending) event.preventDefault(); };
         confirm.onclick = async () => {
             if (!confirmation || sending) return;
             if (dirty || saving) {
-                problem.textContent = 'Reopen Send to list to review the updated campaign.';
+                problem.textContent = 'Reopen the Send campaign dialog to review your changes.';
                 confirm.disabled = true;
                 return;
             }
             sending = true;
-            confirm.disabled = schedule.disabled = group.disabled = list.disabled = $('#cancel-send').disabled = true;
+            modal.querySelectorAll('[name=audience-mode],#mail-impact select').forEach(el => el.disabled = true);
+            confirm.disabled = schedule.disabled = group.disabled = excludeList.disabled = list.disabled = $('#cancel-send').disabled = true;
             try {
-                const result = await listRequest();
+                const result = await listRequest(confirmation);
                 const progress = new URL(root.dataset.save, location.origin);
                 progress.pathname = progress.pathname.replace(/\/save$/, '/progress');
                 progress.searchParams.set('batch', result.batch);
@@ -665,9 +747,10 @@
                 list.value = '';
             } finally {
                 sending = false;
+                modal.querySelectorAll('[name=audience-mode],#mail-impact select').forEach(el => el.disabled = false);
                 schedule.disabled = false;
                 group.disabled = group.hasAttribute('data-locked');
-                list.disabled = $('#cancel-send').disabled = false;
+                excludeList.disabled = list.disabled = $('#cancel-send').disabled = false;
                 confirmation = '';
             }
         };

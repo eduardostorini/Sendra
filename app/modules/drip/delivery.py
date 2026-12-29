@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import re
 import uuid
 from html import escape
@@ -6,12 +6,14 @@ from app.queue_data import record, now as utc_now
 from ..emails.mailbox import configured, deliver_via, tracking_base
 from ..emails.footer import decorate
 from .models import DripMessage
+from .calendars import daily_windows, next_open, pacing
 from email.message import EmailMessage
 from email.utils import formataddr, make_msgid
 from zoneinfo import ZoneInfo
 
 from flask import current_app
-from sqlalchemy import select
+from sqlalchemy import select, func
+from sqlalchemy.orm import aliased
 
 from app.extensions import db
 from ..contacts.models import Contact, ContactActivity, GlobalSuppression
@@ -31,16 +33,30 @@ def today():
     return datetime.now(ZoneInfo(DripSettings.timezone_name())).date()
 
 
-def recipients(segment_id):
+def recipients(ids, excluded=(), address=None):
+    if isinstance(ids, int):
+        ids = [ids]
+    rules = []
+    if excluded:
+        other = aliased(Contact)
+        blocked = (select(func.lower(func.trim(other.email)))
+                   .join(Membership, Membership.contact_id == other.id)
+                   .where(Membership.segment_id.in_(excluded), other.deleted_at.is_(None),
+                          other.email.isnot(None)).correlate(None))
+        if address:
+            blocked = blocked.where(func.lower(func.trim(other.email)) == address.strip().lower())
+        rules.append(func.lower(func.trim(Contact.email)).not_in(blocked))
+
     suppressed = GlobalSuppression.suppresses_contact()
     return (select(Contact.id, Contact.email)
             .join(Membership, Membership.contact_id == Contact.id)
             .join(Segment, Segment.id == Membership.segment_id)
-            .where(Segment.id == segment_id, Segment.workspace_id == Contact.workspace_id,
+            .where(Segment.id.in_(ids), Segment.workspace_id == Contact.workspace_id,
+                   func.trim(Contact.email) != "", *rules,
                    Contact.deleted_at.is_(None),
                    Contact.email.isnot(None), Contact.email_status.notin_(["Invalid", "Bounced"]),
                    Contact.subscription_status.notin_(["Blocked", "Blacklisted", "Unsubscribed", "Manually Unsubscribed"]),
-                   ~suppressed))
+                   ~suppressed).distinct())
 
 
 def compose(account, step, contact):
@@ -85,18 +101,29 @@ def compose_with_thread(account, step, contact, previous, delivery=None):
     return message.as_bytes(), dict(id=message_id, subject=subject, references=references)
 
 
+def local_now():
+    return datetime.now(ZoneInfo(DripSettings.timezone_name()))
+
+
+def set_slot(sequence, stamp):
+    # Scheduling does not change the editable campaign revision.
+    db.session.execute(db.update(Sequence).where(Sequence.id == sequence.id).values(next_slot=stamp))
+
+
 def reserve(day, blocked=()):
     # Serialize reservations across campaigns and workers, then release before SMTP.
-    now = datetime.now(ZoneInfo(DripSettings.timezone_name()))
+    now = local_now()
+    instant = now.astimezone(timezone.utc)
     early = db.session.query(Enrollment, SendingAccount).select_from(Enrollment).join(
         Sequence, Enrollment.sequence_id == Sequence.id
     ).join(SendingAccount, SendingAccount.id == Sequence.account_id).filter(
         db.or_(SendingAccount.day.is_(None), SendingAccount.day != day, SendingAccount.used < SendingAccount.daily_limit),
-        db.or_(SendingAccount.next_send.is_(None), SendingAccount.next_send <= now, SendingAccount.day != day),
+        db.or_(SendingAccount.next_send.is_(None), SendingAccount.next_send <= instant, SendingAccount.day != day),
         ~Sequence.list_id.in_(select(Segment.id).join(Monitor, Monitor.workspace_id == Segment.workspace_id).where(Monitor.paused)),
         Sequence.status == "Active", Enrollment.status == "Pending", Enrollment.due <= day,
-        db.or_(Enrollment.scheduled_at.is_(None), Enrollment.scheduled_at <= now)
-    ).order_by(Enrollment.due, Enrollment.step.desc(), Enrollment.sequence_id, Enrollment.contact_id)
+        db.or_(Sequence.next_slot.is_(None), Sequence.next_slot <= instant),
+        db.or_(Enrollment.scheduled_at.is_(None), Enrollment.scheduled_at <= instant)
+    ).order_by(Sequence.next_slot.asc().nullsfirst(), Enrollment.due, Enrollment.step.desc(), Enrollment.sequence_id, Enrollment.contact_id)
     if blocked:
         early = early.filter(~SendingAccount.id.in_(blocked))
     row = early.with_for_update(skip_locked=True).first()
@@ -106,7 +133,28 @@ def reserve(day, blocked=()):
     job, account = row
     sequence = db.session.get(Sequence, job.sequence_id)
     contact = db.session.get(Contact, job.contact_id)
-    eligible = db.session.scalar(recipients(sequence.list_id).where(Contact.id == job.contact_id))
+    ids = set(sequence.list_ids + sequence.exclude_ids)
+    owner = db.session.get(Segment, sequence.list_id)
+    ready = owner and db.session.scalar(select(func.count()).select_from(Segment).where(
+        Segment.id.in_(ids), Segment.status == "Ready", Segment.workspace_id == owner.workspace_id)) == len(ids)
+    if not ready:
+        sequence.status = "Paused"
+        db.session.commit()
+        return False
+    calendar = sequence.calendar
+    if sequence.calendar_id and (not calendar or calendar.workspace_id != owner.workspace_id):
+        sequence.status = "Paused"
+        db.session.commit()
+        return False
+    week = calendar.windows if calendar else None
+    opening = next_open(week, now)
+    if opening > now:
+        set_slot(sequence, opening.astimezone(timezone.utc))
+        db.session.commit()
+        return False
+    windows = daily_windows(week, now.date(), now.tzinfo)
+    eligible = db.session.scalar(recipients(
+        sequence.list_ids, sequence.exclude_ids, job.address).where(Contact.id == job.contact_id))
     if (not eligible or not contact or contact.email != job.address
             or GlobalSuppression.matches(job.address)
             or contact.subscription_status in ("Blocked", "Blacklisted", "Unsubscribed", "Manually Unsubscribed")):
@@ -143,12 +191,23 @@ def reserve(day, blocked=()):
             db.session.expunge(delivery)
         db.session.commit()
         return False
-    account.used = account.used + 1 if account.day == day else 1
+    used = account.used if account.day == day else 0
+    quota = account.daily_limit - used
+    # Count only today's pending steps, bounded by the shared daily quota.
+    due = select(Enrollment.contact_id).where(
+        Enrollment.sequence_id == sequence.id, Enrollment.due <= day, Enrollment.status == "Pending",
+        db.or_(Enrollment.scheduled_at.is_(None), Enrollment.scheduled_at < windows[-1][1].astimezone(timezone.utc))
+    ).limit(quota).subquery()
+    pending = db.session.scalar(select(func.count()).select_from(due))
+    slot = pacing(windows, now, pending, quota, account.daily_limit)
+    set_slot(sequence, slot)
+    account.used = used + 1
     account.day = day
-    if account.outgoing_service:
-        # Spread attempts over the remaining minutes of the account's local day.
-        remaining = (24 * 60 - now.hour * 60 - now.minute) * 60 - now.second
-        account.next_send = now + timedelta(seconds=remaining / max(1, account.daily_limit - account.used + 1))
+    # Shared senders also need a gap across simultaneous drip campaigns.
+    open_seconds = sum(end.timestamp() - start.timestamp() for start, end in windows)
+    close = next(end for start, end in windows if start <= now < end)
+    account.next_send = min(close.astimezone(timezone.utc),
+                            instant + timedelta(seconds=max(1, open_seconds / account.daily_limit)))
     job.status = "Sending"
     job.started_at = utc_now()
     job.attempts += 1
@@ -171,11 +230,11 @@ def finish_sequences():
     db.session.commit()
 
 
-def dispatch():
+def dispatch(reply_blocked=None):
     if not current_app.config.get("SMTP_HOST") and not any(a.outgoing_service for a in SendingAccount.available()):
         return
     from .inbox import sync_replies
-    blocked = sync_replies()
+    blocked = sync_replies() if reply_blocked is None else list(reply_blocked)
     for _ in range(100):
         day = today()
         reservation = reserve(day, blocked)

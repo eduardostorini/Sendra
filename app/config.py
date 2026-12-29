@@ -8,6 +8,14 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 
 class Config:
+    PRODUCTION = os.getenv("SENDRA_ENV") == "production"
+    ADMIN_IDS = os.getenv("SENDRA_ADMIN_IDS", "")
+    REGISTRATION_CODE_HASH = os.getenv("REGISTRATION_CODE_HASH", "")
+    TRANSFER_LIMIT = int(os.getenv("TRANSFER_LIMIT", "120"))
+    AUTH_LIMIT = int(os.getenv("AUTH_LIMIT", "12"))
+    SESSION_IDLE = int(os.getenv("SESSION_IDLE", "1800"))
+    SESSION_ABSOLUTE = int(os.getenv("SESSION_ABSOLUTE", "43200"))
+    SQLALCHEMY_ENGINE_OPTIONS = {"hide_parameters": True}
     SECRET_KEY = os.getenv("SECRET_KEY", "dev-only-change-me")
     SQLALCHEMY_DATABASE_URI = os.getenv(
         "DATABASE_URL", "sqlite:///" + str(BASE_DIR / "sendra.db")
@@ -15,6 +23,10 @@ class Config:
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
     CELERY = {
+        "accept_content": ["json"],
+        "task_serializer": "json",
+        "result_serializer": "json",
+        "result_expires": 86400,
         "imports": ("app.modules.deliverability.tasks", "app.modules.emails.delivery"),
         "broker_url": REDIS_URL,
         "result_backend": REDIS_URL,
@@ -85,6 +97,12 @@ class Config:
 
 
 class TestConfig(Config):
+    PRODUCTION = False
+    ADMIN_IDS = ""
+    SECRET_KEY = "test-only"
+    REGISTRATION_CODE_HASH = ""
+    REDIS_URL = "redis://localhost:6379/15"
+    CELERY = {**Config.CELERY, "broker_url":"memory://", "result_backend":"cache+memory://"}
     LOGIN_DISABLED = True
     TESTING = True
     WTF_CSRF_ENABLED = False

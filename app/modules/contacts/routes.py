@@ -340,7 +340,10 @@ def export_stream():
 
 @contacts_bp.get("/export/file")
 def export_file():
-    fmt = request.args.get("format", "csv"); contacts = contact_query(request.args, include_deleted=False).yield_per(1000)
+    fmt = request.args.get("format", "csv")
+    if fmt not in {"csv", "tsv", "json"}:
+        abort(400)
+    contacts = contact_query(request.args, include_deleted=False).yield_per(1000)
     fields = EXPORT_FIELDS
     if fmt == "json":
         return Response(json.dumps([{f: getattr(c, f) for f in fields} for c in contacts], default=str), mimetype="application/json", headers={"Content-Disposition": "attachment; filename=sendra-contacts.json"})
@@ -366,7 +369,12 @@ def import_contacts():
     extension = file.filename.rsplit(".", 1)[-1].lower()
     if extension not in {"csv", "tsv", "txt", "json"}:
         return jsonify(message="Choose a CSV, TSV, TXT or JSON file."), 400
+    if file.mimetype not in {"text/plain", "text/csv", "text/tab-separated-values", "application/json",
+                             "application/octet-stream", "application/vnd.ms-excel", "application/csv", ""}:
+        return jsonify(message="Unsupported file type."), 415
     raw = file.read()
+    if not raw or b"\x00" in raw or raw.startswith((b"PK\x03\x04", b"%PDF-", b"\x89PNG", b"\xff\xd8\xff")):
+        return jsonify(message="Expected a text file."), 400
     digest = hashlib.sha256(raw).hexdigest()
     header = request.form.get("header") != "no"
     try:

@@ -202,7 +202,7 @@ def test_campaign_list_delivery(client, monkeypatch):
     queued = client.post(url, data=data)
     assert queued.status_code == 202
     progress = saved["url"] + "/progress?batch=" + queued.json["batch"]
-    assert "Progresso do envio" in client.get(progress).text
+    assert "Delivery progress" in client.get(progress).text
     live = progress + "&live=1"
     assert client.get(live).json["counts"] == {"Queued": 1}
     assert client.get(saved["url"] + "/progress?batch=missing").status_code == 404
@@ -469,3 +469,56 @@ def test_campaign_recipients(client):
         member = Membership.query.one()
         assert db.session.get(Contact, member.contact_id).email == "unread@example.org"
         assert f'value="{member.segment_id}" selected' in client.get(response.location).text
+
+
+def test_campaign_multiple_lists_and_workspace(client, monkeypatch):
+    from app.modules.emails import delivery
+    from app.modules.emails.models import CampaignDelivery
+    from app.modules.segments.models import Membership, Segment
+
+    client.application.config["SMTP_HOST"] = "mock"
+    batches, sent = [], []
+    monkeypatch.setattr(delivery.deliver_list, "delay", batches.append)
+    monkeypatch.setattr(delivery, "send_smtp", sent.append)
+    draft = save(client, draft_data(), "/s/campaigns/save").json
+    with client.application.app_context():
+        a, b, other = Segment(name="A"), Segment(name="B"), Segment(name="C", workspace_id="other")
+        one, two, three = [Contact(email=f"person{i}@example.org") for i in range(3)]
+        db.session.add_all([a,b,other,one,two,three,Contact(email="blocked@example.org", subscription_status="Blocked"),
+                            Contact(email="foreign@example.org", workspace_id="other")])
+        db.session.flush()
+        for seg, person in [(a,one),(b,one),(b,two)]:
+            db.session.add(Membership(segment_id=seg.id, contact_id=person.id))
+        ids, foreign = [a.id,b.id], other.id
+        db.session.commit()
+
+    def post(**params):
+        return client.post(draft["url"]+"/send-list", data=dict(revision=draft["revision"], **params))
+
+    assert post().status_code == 400
+    assert post(segment=ids+[foreign]).status_code == 400
+    assert post(scope="workspace",segment=ids).status_code == 400
+    assert post(segment=["bad",ids[0]]).status_code == 400
+    steps = [json.loads(line) for line in post(segment=ids,live="1").data.splitlines()]
+    assert steps[0]["processed"] == 0 and steps[-2]["processed"] == 2
+    assert steps[-1]["planned"] == 2
+    assert post(scope="workspace", exclude_segment=foreign).status_code == 400
+    assert post(segment=ids, exclude_segment="bad").status_code == 400
+    filtered = post(segment=ids, exclude_segment=ids[0]).json
+    assert filtered["planned"] == filtered["list_excluded"] == 1
+    assert post(segment=ids, exclude_segment=ids).json["planned"] == 0
+    assert post(segment=ids, confirmation=filtered["confirmation"]).status_code == 409
+    workspace = post(scope="workspace", exclude_segment=ids).json
+    assert workspace["planned"] == 1 and workspace["list_excluded"] == 2
+    assert post(scope="workspace").json["planned"] == 3
+    assert post(scope="workspace",confirmation=steps[-1]["confirmation"]).status_code == 409
+    assert not batches
+    assert post(segment=ids, exclude_segment=ids[0], confirmation=filtered["confirmation"]).status_code == 202
+    preview = post(scope="workspace", exclude_segment=ids).json
+    assert preview["planned"] == 1
+    assert post(scope="workspace", exclude_segment=ids, confirmation=preview["confirmation"]).status_code == 202
+    with client.application.app_context():
+        for batch in batches:
+            delivery.deliver_list.run(batch)
+        assert CampaignDelivery.query.filter_by(status="Sent").count() == len(sent) == 2
+        assert CampaignDelivery.query.filter_by(address="person0@example.org").count() == 0

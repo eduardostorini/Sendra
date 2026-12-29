@@ -17,7 +17,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
 COPY --from=frontend /build/status.min.css ./app/static/css/status.min.css
 COPY --from=frontend /build/node_modules/chart.js/dist/chart.umd.js ./app/static/js/chart.umd.js
-RUN chmod +x /app/docker/entrypoint.sh && chown -R sendra:sendra /app
+RUN chmod +x /app/docker/entrypoint.sh && mkdir -p /app/uploads && chown sendra:sendra /app/uploads
 USER sendra
 EXPOSE 17483
 ENTRYPOINT ["/app/docker/entrypoint.sh"]

@@ -1,8 +1,8 @@
 <label>{{ 'Senha' if standalone else 'Password' }}
-  <input type="password" name="password" required minlength="8" maxlength="128" autocomplete="new-password"
-         placeholder="{{ '8 a 128 caracteres' if standalone else '8 to 128 characters' }}">
+  <input type="password" name="password" required minlength="12" maxlength="128" autocomplete="new-password"
+         placeholder="{{ '12 a 128 caracteres' if standalone else '12 to 128 characters' }}">
 </label>
 <label>{{ 'Confirmar senha' if standalone else 'Confirm password' }}
-  <input type="password" name="confirm_password" required minlength="8" maxlength="128" autocomplete="new-password"
+  <input type="password" name="confirm_password" required minlength="12" maxlength="128" autocomplete="new-password"
          placeholder="{{ 'Repita a senha' if standalone else 'Repeat password' }}">
 </label>

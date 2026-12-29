@@ -1,9 +1,12 @@
-from flask import flash, redirect, render_template, request, session, url_for
+from flask import current_app, flash, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
 
 from .extensions import db
+from .security import begin_session, revoke_session, store
+
+DUMMY_HASH = generate_password_hash("unused")
 from .modules.contacts.models import Workspace, utcnow
 from .modules.contacts.validators import normalize_email
 
@@ -39,8 +42,8 @@ def user_directory():
 
 def registration_password(standalone):
     password = request.form.get("password", "")
-    if not 8 <= len(password) <= 128:
-        raise ValueError("Use de 8 a 128 caracteres na senha." if standalone else "Use 8 to 128 characters for your password.")
+    if not 12 <= len(password) <= 128:
+        raise ValueError("Use de 12 a 128 caracteres na senha." if standalone else "Use 12 to 128 characters for your password.")
     if password != request.form.get("confirm_password"):
         raise ValueError("As senhas não coincidem." if standalone else "Passwords do not match.")
     return password
@@ -54,10 +57,13 @@ def login():
             email = None
         password = request.form.get("password", "")
         user = AccountUser.query.filter_by(email=email).first() if email else None
-        if (user and user.password_hash and 8 <= len(password) <= 128
-                and check_password_hash(user.password_hash, password) and user.workspaces):
-            session.clear()
-            session["user_id"] = user.id
+        epoch = store().get(f"sendra:epoch:{user.id}") or "0" if user else "0"
+        if user:
+            db.session.refresh(user, ["password_hash"])
+        stored = user.password_hash if user else None
+        valid = check_password_hash(stored or DUMMY_HASH, password[:129])
+        if stored and valid and 8 <= len(password) <= 128 and user.workspaces:
+            begin_session(user.id, epoch)
             session["workspace_id"] = user.workspaces[0].id
             return redirect(url_for("index"), code=303)
         return render_template("register.html", login=True, error="E-mail ou senha inválidos."), 401
@@ -65,17 +71,15 @@ def login():
 
 
 def logout():
-    session.clear()
+    revoke_session()
     return redirect(url_for("login"), code=303)
-
-
-REGISTRATION_CODE_HASH = "scrypt:32768:8:1$tWLCvRm9nH30qQOv$1d2cc706c6cef4746db59d21465805b5efbed7b1e2f5db53ae6a64967ac2641d2781176f794d6562a5b693abd76227085ec7cc044b1cc92cedf938c80aa6a71f"
 
 
 def register():
     if request.method == "POST":
         code = request.form.get("keyword", "")
-        if not 1 <= len(code) <= 128 or not check_password_hash(REGISTRATION_CODE_HASH, code):
+        stored = current_app.config["REGISTRATION_CODE_HASH"]
+        if not stored or not 1 <= len(code) <= 128 or not check_password_hash(stored, code):
             return render_template("register.html", error="Código de acesso inválido."), 400
         return save_user()
     return render_template("register.html")
@@ -120,7 +124,8 @@ def save_user(user_id=None):
     except IntegrityError:
         db.session.rollback()
         if standalone:
-            return render_template("register.html", error="Este e-mail já está cadastrado."), 409
+            flash("Cadastro concluído.", "registered")
+            return redirect(url_for("register"), code=303)
         flash("This email is already registered. Edit the existing user to change workspaces.", "error")
     else:
         return redirect(url_for("settings", section="users"), code=303)

@@ -61,6 +61,13 @@ def parse_time(value):
 
 
 def simulate(recipients, draft, segment, scheduled_at, plan, enqueue=False):
+    for update in simulation_steps(recipients, draft, segment, scheduled_at, plan, enqueue):
+        if "result" in update:
+            return update["result"]
+
+
+def simulation_steps(recipients, draft, segment, scheduled_at, plan, enqueue=False):
+    processed = 0
     svc = service()
     if plan not in ("auto","available","spread","delay"):
         abort(400)
@@ -106,13 +113,16 @@ def simulate(recipients, draft, segment, scheduled_at, plan, enqueue=False):
                 provisional[ctx["company"]].append(Event(person=contact.id,stamp=slot,company=ctx["company"],
                     kind=kind,state="reserved",seller=sender,campaign=campaign))
             planned[contact.id] = slot
+        processed += len(batch)
+        yield dict(processed=processed, total=len(recipients), planned=len(planned))
     if enqueue:
-        return planned
+        yield {"result": planned}
+        return
     from flask import url_for
     export_url = url_for("saturation.export_holds",draft=draft.id,segment=segment,
                          type=campaign.split(":")[0],at=instant.isoformat())
-    return dict(export_url=export_url,counts=counts,total=len(recipients),forecast=forecast,reasons=blocked,
-                mode=svc.config["mode"],percent=round(100*counts["available"]/max(1,len(recipients)),1))
+    yield {"planned_ids": planned.keys(), "result": dict(export_url=export_url if segment else None,counts=counts,total=len(recipients),forecast=forecast,reasons=blocked,
+                mode=svc.config["mode"],percent=round(100*counts["available"]/max(1,len(recipients)),1))}
 
 
 def audience(svc,args):

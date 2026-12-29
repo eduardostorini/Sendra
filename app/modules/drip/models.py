@@ -64,6 +64,15 @@ class DripMessage(db.Model):
     clicked = db.Column(db.Boolean, nullable=False, default=False)
 
 
+class DripCalendar(db.Model):
+    __tablename__ = "drip_calendars"
+    id = db.Column(db.Integer, primary_key=True)
+    workspace_id = db.Column(db.String(36), nullable=False)
+    name = db.Column(db.String(100), nullable=False)
+    windows = db.Column(db.JSON, nullable=False)
+    __table_args__ = (db.UniqueConstraint("workspace_id", "name", name="uq_drip_calendar_name"),)
+
+
 class Sequence(db.Model):
     __tablename__ = "drip_sequences"
     id = db.Column(db.Integer, primary_key=True)
@@ -71,6 +80,28 @@ class Sequence(db.Model):
     account = db.relationship(SendingAccount)
     name = db.Column(db.String(160), nullable=False)
     list_id = db.Column(db.Integer, nullable=False)
+    audience = db.Column(db.JSON)
+    calendar_id = db.Column(db.Integer, db.ForeignKey("drip_calendars.id", name="fk_drip_calendar"))
+    calendar = db.relationship(DripCalendar)
+    next_slot = db.Column(db.DateTime(timezone=True))
+
+    @property
+    def stop_on_reply(self):
+        # Existing campaigns already stopped on matched IMAP replies.
+        return (self.audience or {}).get("stop_on_reply", True)
+
+    @property
+    def list_ids(self):
+        return (self.audience or {}).get("include", [self.list_id])
+
+    @property
+    def exclude_ids(self):
+        return (self.audience or {}).get("exclude", [])
+
+    @property
+    def added_ids(self):
+        return (self.audience or {}).get("added", [])
+
     steps = db.Column(db.JSON, nullable=False)
     status = db.Column(db.String(16), nullable=False, default="Draft")
     revision = db.Column(db.Integer, nullable=False, default=1)

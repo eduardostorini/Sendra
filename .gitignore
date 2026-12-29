@@ -9,3 +9,8 @@ uploads/*
 !uploads/.gitkeep
 .pytest_cache/
 
+
+.env.*
+!.env.example
+*.pem
+*.key

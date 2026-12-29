@@ -21,6 +21,12 @@ def parse_domains(text):
     for item in re.split(r"[,;\s]+", text):
         if not item:
             continue
+        if "@" in item:
+            from .validators import normalize_email
+            try:
+                item = normalize_email(item).rsplit("@", 1)[1]
+            except ValueError:
+                raise ValueError(f"Invalid email address: {item[:80]}.") from None
         domain = item.lower().removesuffix(".")
         if len(domain) > 253 or not DOMAIN_PATTERN.fullmatch(domain):
             raise ValueError(f"Invalid domain: {item[:80]}. Enter domains such as gmail.com.")

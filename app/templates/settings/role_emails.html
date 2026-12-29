@@ -1,0 +1,14 @@
+{% set report = role_summary() %}
+<div class="account-head">
+  <h2>Role-Based Emails</h2><strong role="status">{{ report.status }}</strong>
+</div>
+{% if report.status == 'Completed' %}
+<dl>
+  <div class="pref-row"><dt>Primary emails checked</dt><dd>{{ '{:,}'.format(report.total) }}</dd></div>
+  <div class="pref-row"><dt>Role-based addresses</dt><dd><a href="/s/contacts?role_based_email=Yes">{{ '{:,}'.format(report.matched) }} ↗</a></dd></div>
+  <div class="pref-row"><dt>Other addresses</dt><dd>{{ '{:,}'.format(report.total - report.matched) }}</dd></div>
+  <div class="pref-row"><dt>Last scan</dt><dd>{{ report.timestamp[:19]|replace('T',' ') }} UTC</dd></div>
+</dl>
+{% elif report.status in ('Queued','Running') %}
+<progress aria-label="Checking role-based addresses" style="width:100%"></progress>
+{% elif report.status == 'Failed' %}<p role="alert">The scan failed. Run it again.</p>{% endif %}

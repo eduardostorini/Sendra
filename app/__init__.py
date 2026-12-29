@@ -15,6 +15,8 @@ MODULES = [
 def create_app(config_object=Config):
     app = Flask(__name__)
     app.config.from_object(config_object)
+    from .security import configure, authorize
+    configure(app)
     db.init_app(app); migrate.init_app(app, db); csrf.init_app(app); init_celery(app)
     from .modules.contacts.routes import contacts_bp
     app.register_blueprint(contacts_bp)
@@ -24,12 +26,16 @@ def create_app(config_object=Config):
     app.register_blueprint(companies_bp)
     from .modules.segments.routes import segments_bp
     app.register_blueprint(segments_bp)
+    from .modules.contacts.role_emails import bp as role_emails_bp
+    app.register_blueprint(role_emails_bp)
     from .modules.segments.tools import tools
     app.add_url_rule("/s/settings/tools", view_func=tools, methods=["GET", "POST"])
     from .modules.deals.routes import deals_bp
     app.register_blueprint(deals_bp)
     from .modules.emails.routes import emails_bp
     app.register_blueprint(emails_bp)
+    from .mail_box import mail_box
+    app.register_blueprint(mail_box)
     from .modules.emails.groups import groups_bp
     app.register_blueprint(groups_bp)
     app.register_blueprint(emails_bp, name="campaigns", url_prefix="/s/campaigns")
@@ -51,6 +57,8 @@ def create_app(config_object=Config):
     app.register_blueprint(automations_bp)
     from .modules.drip.routes import drip_bp
     app.register_blueprint(drip_bp)
+    from .modules.drip.calendars import bp as calendar_bp
+    app.register_blueprint(calendar_bp)
     from .modules.deliverability.routes import bp as deliverability_bp
     app.register_blueprint(deliverability_bp)
     from .dashboard import dashboard
@@ -103,7 +111,7 @@ def create_app(config_object=Config):
 
     @app.before_request
     def load_workspace():
-        if request.endpoint in ("static", "health", "login", "logout"):
+        if request.endpoint in ("static", "health", "login", "logout", "reset_password"):
             return
         if request.blueprint in ("public_forms", "website_collector", "campaign_events"):
             # The opaque publication token determines the workspace, not a browser session.
@@ -112,10 +120,14 @@ def create_app(config_object=Config):
         if request.endpoint not in ("register", "points.receive_event", None):
             user_id = session.get("user_id")
             g.user = db.session.get(AccountUser, user_id) if user_id else None
+            if g.user and not (app.testing and app.config.get("LOGIN_DISABLED")):
+                failure = authorize(g.user)
+                if failure is not None:
+                    return failure
             if not g.user and not (app.testing and app.config.get("LOGIN_DISABLED")):
                 session.clear()
                 return redirect(url_for("login"), code=303)
-        selected = session.get("workspace_id", "default")
+        selected = "default" if request.endpoint in ("register", "points.receive_event", None) else session.get("workspace_id", "default")
         if selected != "default" and db.session.get(Workspace, selected) is None:
             session.pop("workspace_id", None)
             selected = "default"
@@ -127,13 +139,15 @@ def create_app(config_object=Config):
 
     @app.after_request
     def private_pages(response):
-        if request.path.startswith("/s/") or request.endpoint in ("login", "register", "logout"):
+        if request.path.startswith("/s/") or request.endpoint in ("login", "register", "logout", "reset_password"):
             response.headers["Cache-Control"] = "no-store"
         return response
 
     @app.post("/s/settings/workspaces/switch")
     def switch_workspace():
         key = request.form.get("workspace_id", "")
+        if g.get("user") and key not in {w.id for w in g.user.workspaces}:
+            return "Forbidden", 403
         if not key or len(key) > 36 or db.session.get(Workspace, key) is None:
             flash("Workspace not found.", "error")
             return redirect(page_url("workspaces"), code=303)
@@ -329,7 +343,11 @@ def create_app(config_object=Config):
 
     @app.context_processor
     def globals_():
-        workspaces = Workspace.query.order_by(Workspace.created_at, Workspace.name).all()
+        workspaces = []
+        if g.get("admin") or (app.testing and app.config.get("LOGIN_DISABLED")):
+            workspaces = Workspace.query.order_by(Workspace.created_at, Workspace.name).all()
+        elif g.get("user"):
+            workspaces = g.user.workspaces
         workspace = next((row for row in workspaces if row.id == g.get("workspace_id", "default")), None)
         return {"nav_modules": MODULES, "current_workspace": workspace, "workspaces": workspaces}
     return app

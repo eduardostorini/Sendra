@@ -6,6 +6,19 @@
 #drip .dr-start {display:grid;gap:6px;margin:14px 0;font-weight:600}
 #drip .dr-start input{padding:10px 12px;border:1px solid var(--line);border-radius:8px;color:inherit;background:var(--card)}
 #drip .dr-start small {font-weight:400;color:var(--muted)}
+#drip .dr-targets{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:16px;border-top:1px solid var(--border);padding-top:18px}
+#drip .dr-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+#drip .dr-chips button{font:inherit;font-size:12px;font-weight:550;border:1px solid var(--border);color:var(--text);padding:7px 10px;border-radius:8px;background:var(--soft);overflow-wrap:anywhere}
+#drip .dr-negative button{background:#dc262613;border-color:#dc262640}
+#drip .dr-meter{display:grid;grid-column:1/-1;gap:7px;background:var(--bg);padding:14px;border-radius:10px;font-size:13px}
+#drip .dr-meter progress{width:100%;height:9px;accent-color:var(--orange)}
+#drip .dr-meter b{display:flex;justify-content:space-between;gap:8px}
+#drip .dr-reply{grid-column:1/-1;display:grid;gap:6px;border-top:1px solid var(--border);padding-top:14px}
+#drip .dr-reply label{display:flex;align-items:center;gap:10px;cursor:pointer}
+#drip .dr-reply input{width:18px;height:18px;accent-color:var(--orange);margin:0}
+#drip .dr-reply small{padding-left:28px}
+#drip dialog{max-height:90dvh;overflow:auto}
+@media(max-width:760px){ #drip .dr-targets{grid-template-columns:1fr}}
 </style>
 <div id="drip" x-data="dripEditor()" x-cloak data-url="{{ url_for('drip.editor') }}">
   <header class="dr-head">
@@ -32,15 +45,21 @@
   </header>
   <p class="dr-notice" x-show="notice" x-text="notice" role="status"></p>
   <form id="dr-editor" x-ref="editor" @submit.prevent="save()" @input="dirty=true">
-    <fieldset :disabled="!editable || busy" class="dr-setup">
+    <fieldset :disabled="!canEditContent || busy" class="dr-setup">
       <div class="dr-inputs">
-        <label>Campaign name<input x-model="item.name" required maxlength="160" placeholder="Welcome series"></label>
-        <label>Recipient list
-          <select x-model.number="item.list_id" required>
-            <option value="">Select a list</option>
-            <template x-for="list in lists" :key="list.id"><option :value="list.id" x-text="list.name"></option></template>
+        <label>Campaign name<input :disabled="!editable" x-model="item.name" required maxlength="160" placeholder="Welcome series"></label>
+        <label>Sending calendar
+          <select id="dr-calendar" x-model="item.calendar_id" @change="dirty=true">
+            <option value="">Every day · 24 hours</option>
+            {% for calendar in data.calendars %}
+            <option value="{{calendar.id}}">{{ calendar.name }}</option>
+            {% endfor %}
           </select>
         </label>
+        <small x-text="calendarHours"></small>
+        <small>Emails are spaced across available hours in {{campaign_timezone}}. Messages that do not fit wait for the next opening.</small>
+        <a href="{{settings_url('calendars')}}" target="_blank" rel="noopener">Manage calendars ↗</a>
+        <small x-show="item.status==='Paused'">Pending contacts keep their current step. Only newly added lists can enroll new contacts when you resume.</small>
       </div>
       <a x-show="!lists.length" href="/s/segments">Create a contact list</a>
       <div class="dr-account">
@@ -48,7 +67,7 @@
           <small x-text="account.host || (smtp ? 'Workspace SMTP' : 'SMTP not configured')"></small>
         </div>
         <label>From
-          <select x-model.number="item.account_id" required>
+          <select :disabled="!editable" x-model.number="item.account_id" required>
             {% for account in data.accounts %}
               <option value="{{ account.id }}">{{ account.sender }} · {{ account.address }}{{ ' (Default)' if account.is_default }}</option>
             {% else %}
@@ -59,6 +78,42 @@
         <a href="{{ settings_url('email-accounts') }}">Manage email accounts</a>
         <progress :value="account.used" :max="account.daily_limit || 1"></progress>
         <p><b x-text="account.used+' / '+(account.daily_limit || 0)"></b> attempts today across all drip campaigns. Resets at midnight in {{ campaign_timezone }}.</p>
+      </div>
+      <div class="dr-targets">
+        {% for field,label,prompt in [('list_ids','Recipient lists','Add a list…'), ('exclude_ids','Exclude these lists','Add a list to exclude…')] %}
+        <div>
+          <label>{{ label }}
+            <select id="dr-{{field}}" @change="addList('{{field}}',$event.target)">
+              <option value="">{{ prompt }}</option>
+              <template x-for="list in lists" :key="list.id">
+                <option :value="list.id" :disabled="item.{{field}}.includes(list.id)" x-text="list.name"></option>
+              </template>
+            </select>
+          </label>
+          <div class="dr-chips {{ 'dr-negative' if field=='exclude_ids' }}">
+            <template x-for="id in item.{{field}}" :key="id">
+              <button type="button" @click="removeList('{{field}}',id)" :aria-label="'Remove '+listLabel(id)" x-text="listLabel(id)+(canEditContent?'  ×':'')"></button>
+            </template>
+          </div>
+        </div>
+        {% endfor %}
+        <div class="dr-reply">
+          <label><input id="stop-on-reply" type="checkbox" role="switch" x-model="item.stop_on_reply" @change="dirty=true">Stop on reply</label>
+          <small x-show="item.stop_on_reply && account.imap">Stop future emails in this sequence for each contact who replies. Other contacts continue as scheduled.</small>
+          <small x-show="item.stop_on_reply && !account.imap">Reply detection is unavailable. Configure IMAP in <a href="{{ settings_url('email-accounts') }}">Email accounts</a> to stop follow-ups.</small>
+          <small x-show="item.stop_on_reply && account.imap && account.separate_reply">Make sure the configured inbox receives messages sent to your Reply-To address.</small>
+          <small x-show="!item.stop_on_reply">Contacts will keep receiving follow-ups after replying.</small>
+        </div>
+        <div class="dr-meter" x-show="canEditContent">
+          <b role="status" x-text="audienceLabel"></b>
+          <progress aria-label="Audience calculation" :value="counting ? null : (countReady ? 1 : 0)" max="1"></progress>
+          <small>Each address is counted once. Exclusions take priority and are checked before every email. Delivery limits are applied at confirmation.</small>
+        </div>
+        <div class="dr-meter" x-show="item.id && !editable">
+          <b>Sequence progress <span x-text="finished+' of '+enrolled+' contacts finished'"></span></b>
+          <progress aria-label="Sequence progress" :value="finished" :max="enrolled || 1"></progress>
+          <small>Includes completed, replied, skipped and failed contacts.</small>
+        </div>
       </div>
     </fieldset>
     <section class="dr-sequence">
@@ -130,23 +185,31 @@
       </article>
     </section>
   </form>
-  <dialog x-ref="confirm" aria-labelledby="dr-confirm-title">
+  <dialog @close="cancelReview()" x-ref="confirm" aria-labelledby="dr-confirm-title">
     <label x-show="item.status==='Draft'" class="dr-start">
       First send · local time
       <input id="drip-start" type="datetime-local" aria-label="First send in local time">
       <small>Leave blank to start as soon as the sender is available.</small>
     </label>
-    <div x-show="item.status==='Draft'" id="drip-impact" data-impact></div>
-    <h2 id="dr-confirm-title" x-text="item.status==='Active'?'Pause campaign?':'Activate campaign?'"></h2>
+    <div x-show="canEditContent" class="dr-meter">
+      <b role="status" x-text="reviewLabel"></b>
+      <progress id="dr-review-meter" aria-label="Reviewing recipients"></progress>
+    </div>
+    <div x-show="canEditContent" id="drip-impact" data-impact></div>
+    <h2 id="dr-confirm-title" x-text="item.status==='Active'?'Pause campaign?':item.status==='Paused'?'Resume campaign?':'Activate campaign?'"></h2>
     <p x-text="item.name"></p>
     <p x-text="listName+' · '+item.steps.length+' emails · '+account.daily_limit+' per day'"></p>
+    <p x-show="item.exclude_ids.length" x-text="'Excluded lists: '+item.exclude_ids.map(id=>listLabel(id)).join(', ')"></p>
     <p x-text="account.address"></p>
+    <p x-text="calendarHours"></p>
+    <small>Sending hours · {{campaign_timezone}}. Delivery times also depend on the shared daily limit.</small>
+    <p x-show="canEditContent" x-text="!item.stop_on_reply ? 'Stop on reply: Off' : account.imap ? 'Stop on reply: On' : 'Stop on reply unavailable: IMAP is not configured.'"></p>
     <p x-text="item.status==='Active'?'Messages already in progress may finish.':'Eligible contacts will receive the sequence automatically.'"></p>
     <div class="dr-actions">
       <button class="btn" @click="$refs.confirm.close()">Cancel</button>
-      <button class="btn primary" :disabled="busy" @click="setStatus()" x-text="item.status==='Active'?'Pause':'Confirm activation'"></button>
+      <button class="btn primary" :disabled="busy || (canEditContent && !reviewToken)" @click="setStatus()" x-text="item.status==='Active'?'Pause':item.status==='Paused'?'Confirm resume':'Confirm activation'"></button>
     </div>
   </dialog>
 </div>
 {% endblock %}
-{% block scripts %}<script src="{{ url_for('static',filename='js/drip.js',v='rich-1') }}"></script>{% endblock %}
+{% block scripts %}<script src="{{ url_for('static',filename='js/drip.js',v='calendars-1') }}"></script>{% endblock %}

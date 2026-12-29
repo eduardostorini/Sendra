@@ -1,6 +1,6 @@
 {% extends "layouts/base.html" %}
 {% block content %}
-<link rel="stylesheet" href="{{ url_for('static', filename='css/settings.css', v='domains') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/settings.css', v='paste-emails-1') }}">
 <div class="pref-layout">
   {% include 'partials/settings_nav.html' %}
   <section class="pref-content">
@@ -16,6 +16,29 @@
       </div>
     </header>
     {% if section == 'background-jobs' %}
+      <article class="pref-card" id="role-emails">
+        <div hx-get="{{url_for('role_emails.summary')}}" hx-trigger="every 8s" hx-swap="innerHTML">
+          {% include 'settings/role_emails.html' %}
+        </div>
+        <p>Every 15 minutes, Sendra counts team inboxes such as sales@ and support@. Prefix matching ignores case and +tags. Email validity and subscription status stay unchanged.</p>
+        <p>In <a href="/s/segments/new">Dynamic segments</a>, choose <b>Role-Based Emails</b> and use <b>is true</b> to include or <b>is false</b> to exclude these addresses. Contacts without an email match neither option.</p>
+        <form method="post" action="{{url_for('role_emails.run')}}">
+          <input type="hidden" name="csrf_token" value="{{csrf_token()}}">
+          <button class="btn primary" type="submit">Run scan</button>
+        </form>
+        {% set entries = role_names() %}
+        <form method="post" action="{{url_for('role_emails.run')}}#role-emails">
+          <input type="hidden" name="csrf_token" value="{{csrf_token()}}">
+          <div class="account-head">
+            <h2><label for="role-addresses">Role-based email addresses and prefixes</label></h2>
+            <span>{{ '{:,}'.format(entries|length) }} saved</span>
+          </div>
+          <p id="role-help">Paste one entry per line or separate entries with commas or semicolons. A full address matches only that address. A prefix such as sales or sales@ matches all domains. Add new entries below the saved ones to keep both.</p>
+          <textarea id="role-addresses" name="aliases" required rows="12" spellcheck="false" autocapitalize="off"
+                    aria-describedby="role-help" placeholder="sales@example.com&#10;support@&#10;finance">{{request.form.get('aliases', entries|join('\n'))}}</textarea>
+          <footer><button class="btn primary" type="submit">Save and scan</button></footer>
+        </form>
+      </article>
       <article class="pref-card" id="company-sync" data-url="{{ url_for('company_sync_progress') }}">
         {% include 'settings/company_sync.html' %}
       </article>
@@ -26,7 +49,7 @@
           <h2><label for="free-domains">Free email domains to ignore</label></h2>
           <span>{{ '{:,}'.format(ignored_domains|length) }} saved</span>
         </div>
-        <p id="domain-help">Enter one domain per line. Company name sync skips these domains and their subdomains in this workspace. Changes apply on the next run.</p>
+        <p id="domain-help">Paste domains or email addresses, one per line. Only the domain is saved. Company name sync skips the entire domain and its subdomains in this workspace. Changes apply on the next run.</p>
         <textarea id="free-domains" name="domains" rows="12" spellcheck="false" autocapitalize="off"
                   aria-describedby="domain-help" placeholder="gmail.com">{{ request.form.get('domains', ignored_domains|join('\n')) }}</textarea>
         <footer><button type="submit" class="btn primary">Save domains</button></footer>

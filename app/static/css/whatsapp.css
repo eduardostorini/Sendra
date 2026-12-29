@@ -109,3 +109,11 @@
 }
 @media(max-width:520px){#wa #waCRM{order:10;flex-basis:100%;max-width:100%}#wa #waLevel{width:42px}#wa #waLog .waMsg{max-width:96%}}
 @media(max-height:490px){#wa #waThread header{min-height:42px;padding:3px}#wa #waComposer{padding:3px}#wa #waPeer small{display:none}}
+
+#wa .waAvatar{position:relative;overflow:hidden}
+#wa .waAvatar img{position:absolute;inset:0;width:100%;height:100%;border-radius:50%;object-fit:cover;background:var(--paper)}
+#wa #waPortrait{padding:0;border-radius:50%;flex-shrink:0}
+#wa #waPortrait:disabled{cursor:default;opacity:1}
+#wa #waPortrait:not(:disabled){cursor:zoom-in}
+#wa #waPortrait:not(:disabled):hover{outline:2px solid #10b981}
+@media(max-width:520px){#wa #waPortrait .waAvatar{width:32px;height:32px;font-size:12px}}

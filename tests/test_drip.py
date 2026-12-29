@@ -1,5 +1,6 @@
 from copy import deepcopy
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 from email import policy
 from email.parser import BytesParser
 
@@ -21,6 +22,8 @@ def studio(monkeypatch):
     messages = []
     monkeypatch.setattr(delivery, "send_smtp", lambda raw: messages.append(BytesParser(policy=policy.default).parsebytes(raw)))
     monkeypatch.setattr(delivery, "today", lambda: date(2026, 12, 28))
+    monkeypatch.setattr(delivery, "local_now", lambda: datetime.combine(
+        delivery.today(), datetime.min.time(), ZoneInfo("America/Sao_Paulo")).replace(hour=9))
     monkeypatch.setattr("app.modules.drip.routes.today", lambda: delivery.today())
     with app.app_context():
         db.create_all()
@@ -190,12 +193,19 @@ def test_reply_headers_per_recipient(studio, monkeypatch):
     assert client.post(f"{url}/{saved['id']}/status",
                        json=dict(status="Active", revision=saved["revision"])).status_code == 200
     start = delivery.today()
+    hour = 9
+    monkeypatch.setattr(delivery, "local_now", lambda: datetime.combine(
+        delivery.today(), datetime.min.time(), ZoneInfo("America/Sao_Paulo")).replace(hour=hour))
+    delivery.dispatch()
+    assert len(messages) == 1
+    hour = 18
     delivery.dispatch()
     Contact.query.update(dict(first_name="Changed"))
     db.session.commit()
     for offset in (2, 3, 4):
         monkeypatch.setattr(delivery, "today", lambda: start + timedelta(days=offset))
-        delivery.dispatch()
+        for hour in (9, 18):
+            delivery.dispatch()
     assert len(messages) == len({msg["Message-ID"] for msg in messages}) == 8
     for address in ("member0@example.org", "member1@example.org"):
         first, second, third, new = [msg for msg in messages if msg["To"] == address]
@@ -281,6 +291,7 @@ def test_queue_first_send_respects_exact_start(studio,monkeypatch):
     assert Enrollment.query.count()==2
     # A delayed step may be due by calendar day, but not yet due by time of day.
     monkeypatch.setattr(delivery,"today",lambda:start.date()+timedelta(days=1))
+    monkeypatch.setattr(delivery,"local_now",lambda: (start-timedelta(seconds=1)).astimezone(ZoneInfo("America/Sao_Paulo")))
     delivery.dispatch()
     assert not messages
     for job in Enrollment.query:
@@ -349,3 +360,133 @@ def test_copy_paused_drip(studio):
     assert Enrollment.query.filter_by(sequence_id=draft.id).count() == 0
     assert Enrollment.query.filter_by(sequence_id=original["id"]).count() == 2
     assert db.session.get(Sequence, original["id"]).status == "Paused" and not messages
+
+
+def test_drip_lists_exclusions_and_paused_review(studio):
+    import json
+    client, data, messages = studio
+    endpoint = "/s/drip-campaign"
+    extra, exclude, other = Segment(name="Extra"), Segment(name="Do not send"), Segment(name="Private", workspace_id="other")
+    person = Contact(email="new@example.org")
+    db.session.add_all([extra, exclude, other, person])
+    db.session.flush()
+    first, second = Contact.query.filter(Contact.email.like("member%")).order_by(Contact.email).limit(2)
+    for group, member in [(extra, first), (extra, person), (exclude, first)]:
+        db.session.add(Membership(segment_id=group.id, contact_id=member.id))
+    db.session.commit()
+    base = data["list_id"]
+    assert client.post(endpoint, json=dict(data, exclude_ids=[other.id])).status_code == 400
+    assert client.post(endpoint, json=dict(data, list_ids=[])).status_code == 400
+    audience = dict(list_ids=[base, extra.id], exclude_ids=[exclude.id])
+    assert client.post(endpoint+"/audience", json=audience).json["new"] == 2
+    assert client.post(endpoint+"/audience", json=dict(audience, exclude_ids=[])).json["new"] == 3
+    draft = client.post(endpoint, json=dict(data, exclude_ids=[exclude.id])).json
+    path = endpoint + "/" + str(draft["id"])
+    def change(item, state="Active", **kw):
+        return client.post(path+"/status", json=dict(status=state, revision=item["revision"], **kw))
+    active = change(draft).json
+    assert Enrollment.query.one().contact_id == second.id
+    paused = change(active, "Paused").json
+    saved = client.post(endpoint, json=dict(paused, **audience)).json
+    assert saved["added_ids"] == [extra.id]
+    assert change(saved).status_code == 409
+    review = [json.loads(line) for line in change(saved, preview=True, live=True).data.splitlines()]
+    assert review[0]["processed"] == 0 and review[-2]["processed"] == 1
+    assert review[-1]["continuing"] == review[-1]["new"] == 1
+    assert change(saved, review=review[-1]["review"]).status_code == 200
+    assert client.get(path+"/progress").json["counts"] == {"Pending": 2}
+    db.session.add(Membership(segment_id=exclude.id, contact_id=second.id))
+    db.session.add(Membership(segment_id=exclude.id, contact_id=person.id))
+    db.session.commit()
+    delivery.dispatch()
+    assert not messages and Enrollment.query.filter_by(status="Skipped").count() == 2
+
+
+def test_stop_on_reply_is_per_sequence_and_contact(studio, monkeypatch):
+    from app.modules.drip import inbox
+    client, payload, _ = studio
+    url = "/s/drip-campaign"
+    assert client.post(url, json=dict(payload, stop_on_reply="false")).status_code == 400
+    first = client.post(url, json=payload).json
+    assert first["stop_on_reply"] is True
+    account = SendingAccount.query.one()
+    account.mail_settings = {"imap_host": "mail.example.org"}
+    db.session.commit()
+    second = client.post(url, json=dict(payload, account_id=account.id, stop_on_reply=False)).json
+    for draft in (first, second):
+        result = client.post(f"{url}/{draft['id']}/status", json=dict(status="Active", revision=draft["revision"]))
+        assert result.status_code == 200
+    for job in Enrollment.query.all():
+        job.step = 1
+        job.thread = {"sent_ids": [f"<{job.sequence_id}@example.org>"]}
+    db.session.commit()
+    monkeypatch.setattr(inbox, "read_replies", lambda *_: [
+        ("member0@example.org", f"<{draft['id']}@example.org>") for draft in (first, second)])
+    assert inbox.sync_replies() == []
+    db.session.expire_all()
+    stopped = Enrollment.query.filter_by(status="Replied").one()
+    assert stopped.sequence_id == first["id"] and stopped.address == "member0@example.org"
+    assert stopped.finished_at and Enrollment.query.filter_by(status="Pending").count() == 3
+    path = f"{url}/{second['id']}/status"
+    paused = client.post(path, json=dict(status="Paused", revision=2)).json
+    assert paused["stop_on_reply"] is False
+    saved = client.post(url, json=dict(paused, stop_on_reply=True)).json
+    assert saved["stop_on_reply"] is True and saved["status"] == "Paused"
+
+
+def test_calendar_hours_scope_and_paused_changes(studio):
+    from app.modules.drip.models import DripCalendar
+    client, data, _ = studio
+    url = "/s/settings/calendars"
+    endpoint = "/s/drip-campaign"
+    assert "Sunday" in client.get(url).text
+    assert client.post(url, data={"name": "Empty"}).status_code == 400
+    fields = dict(name="Sales", open_0="on", start_0=["09:00","13:00"], end_0=["12:00","16:00"],
+                  open_6="on", start_6="15:00", end_6="18:00")
+    assert client.post(url, data=dict(fields, end_0=["13:30","16:00"])).status_code == 400
+    assert client.post(url, data=fields).status_code == 303
+    cal = DripCalendar.query.one()
+    assert cal.windows["0"][1][0] == "13:00"
+    assert "Sales" in client.get(endpoint+"?new=1").text
+    other = DripCalendar(name="Private",workspace_id="other",windows=cal.windows)
+    db.session.add(other)
+    db.session.commit()
+    assert client.get(url+"?id="+str(other.id)).status_code == 404
+    assert client.post(endpoint,json=dict(data,calendar_id=other.id)).status_code == 400
+    saved = client.post(endpoint,json=data).json
+    route = f"{endpoint}/{saved['id']}/status"
+    active = client.post(route,json=dict(status="Active",revision=saved["revision"])).json
+    paused = client.post(route,json=dict(status="Paused",revision=active["revision"])).json
+    changed = client.post(endpoint,json=dict(paused,calendar_id=cal.id)).json
+    assert changed["calendar_id"] == cal.id and changed["status"] == "Paused"
+    assert client.post(url,data=dict(fields,id=cal.id,name="Adjusted")).status_code == 303
+    assert db.session.get(Sequence, saved["id"]).calendar.name == "Adjusted"
+
+
+def test_paced_calendar_no_sends_in_break_or_closed_days(studio, monkeypatch):
+    from app.modules.drip.models import DripCalendar
+    from app.modules.drip.calendars import daily_windows, pacing, next_open
+    client, payload, messages = studio
+    zone = ZoneInfo("America/Sao_Paulo")
+    monday = datetime(2026,12,28,9,0,tzinfo=zone)
+    cal = DripCalendar(name="Sales", workspace_id="default", windows={"0":[["09:00","12:00"],["13:00","16:00"]]})
+    db.session.add(cal)
+    db.session.commit()
+    windows = daily_windows(cal.windows,monday.date(),zone)
+    assert next_open(cal.windows,monday+timedelta(hours=7)) == monday+timedelta(days=7)
+    assert pacing(windows,monday,3000,3000,3000) == monday+timedelta(seconds=7.2)
+    assert pacing(windows,monday,2,3000,3000) == monday+timedelta(hours=4)
+    payload["account"]["daily_limit"] = 3000
+    saved = client.post("/s/drip-campaign",json=dict(payload,calendar_id=cal.id)).json
+    seq = db.session.get(Sequence,saved["id"])
+    seq.status = "Active"
+    for person in Contact.query.filter_by(subscription_status="Subscribed"):
+        db.session.add(Enrollment(sequence_id=seq.id,contact_id=person.id,address=person.email,due=monday.date()))
+    db.session.commit()
+    monkeypatch.setattr(delivery,"today",lambda: clock.date())
+    monkeypatch.setattr(delivery,"local_now",lambda: clock)
+    for minutes, expected in [(-1440,0),(-1,0),(0,1),(1,1),(180,1),(239,1),(240,2),(420,2),(3000,2)]:
+        clock = monday + timedelta(minutes=minutes)
+        delivery.dispatch()
+        assert len(messages) == expected
+    assert seq.account.used == 2

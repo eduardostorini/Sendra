@@ -207,5 +207,5 @@ def test_two_thresholds_same_segment_and_bulk_activity(setup):
     assert "lia@example.org" not in client.get("/s/contacts?points=99").text
     assert client.get("/s/contacts/suggestions?field=points").json == ["30"]
     assert client.get("/s/contacts?points=0").text.count('class="contact-score"') == 0
-    assert page.text.index('Sort Score Point') < page.text.index('Sort Email')
+    assert page.text.index('Sort Score Point') < page.text.index('Sort Email descending')
     assert 'name="points"' in page.text

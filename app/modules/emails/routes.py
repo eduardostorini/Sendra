@@ -225,7 +225,7 @@ def progress(key):
                                                      for email, state in upcoming + processed])
     else:
         response = current_app.make_response(render_template(
-            "emails/progress.html", title="Progresso do envio", active="campaigns", draft=draft,
+            "emails/progress.html", title="Delivery progress", active="campaigns", draft=draft,
             status_url=url_for(".progress", key=key, batch=batch, live=1)
         ))
     response.headers["Cache-Control"] = "private, no-store"
@@ -236,14 +236,32 @@ def progress(key):
 def campaign_send(key):
     if request.blueprint != "campaigns":
         abort(404)
-    draft = drafts().filter_by(id=key).with_for_update().first_or_404()
+    query = drafts().filter_by(id=key)
+    if "confirmation" in request.form:
+        query = query.with_for_update()
+    draft = query.first_or_404()
     if draft.cancelled or pending(draft).filter_by(status="Paused").first():
         return jsonify(error="This campaign is paused or cancelled."), 409
     if request.form.get("revision", type=int) != draft.revision:
         return jsonify(error="Campaign changed. Reload the editor."), 409
-    segment = available_lists().filter_by(id=request.form.get("segment", type=int)).first()
-    if not segment:
-        return jsonify(error="Select a ready list and try again."), 400
+    def list_ids(field):
+        values = request.form.getlist(field)
+        if not all(x.isascii() and x.isdigit() and len(x) <= 9 for x in values):
+            return None
+        return tuple(sorted(set(map(int, values))))
+
+    selection = list_ids("segment")
+    exclusions = list_ids("exclude_segment")
+    if selection is None or exclusions is None:
+        return jsonify(error="Invalid list selection."), 400
+    scope = request.form.get("scope", "lists")
+    if scope != ("lists" if selection else "workspace"):
+        return jsonify(error="Choose at least one list or select the entire workspace."), 400
+    ids = set(selection).union(exclusions)
+    if ids and (0 in ids or available_lists().filter(Segment.id.in_(ids)).count() != len(ids)):
+        return jsonify(error="One of the lists is unavailable in this workspace. Review your selection."), 400
+    if request.form.get("pressure_plan", "auto") not in ("auto", "delay", "available", "spread"):
+        abort(400)
     group_id = draft.send_group_id
     if "send_group" in request.form:
         raw = request.form["send_group"]
@@ -260,7 +278,7 @@ def campaign_send(key):
         scheduled_at = parse_time(request.form["schedule"])
         if scheduled_at <= now():
             return jsonify(error="Select a future time."), 400
-    return send_list(draft, segment, request.form.get("confirmation"), group_id, scheduled_at, request.form.get("pressure_plan","auto"))
+    return send_list(draft, selection, request.form.get("confirmation"), group_id, scheduled_at, request.form.get("pressure_plan","auto"), exclusions=exclusions)
 
 
 def populate(draft, data):

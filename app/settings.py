@@ -48,6 +48,7 @@ GROUPS = {
         ("tools", "Ferramentas", "wrench"),
     ],
     "Automation": [
+        ("calendars", "Calendars", "calendar-days"),
         ("background-jobs", "Background Jobs", "activity"),
     ],
     "Email": [

@@ -247,7 +247,7 @@
     form.oninput = event => {
         clearTimeout(searchTimer);
         searchRequest?.abort();
-        const count = inputs.filter(input => input.value.trim()).length;
+        const count = Array.from(panel.querySelectorAll('input,select')).filter(input => input.value.trim()).length;
         form.querySelector('#filter-count').textContent = count || '';
         searchTimer = setTimeout(refresh, event.target.matches('select') ? 0 : 450);
     };

@@ -130,13 +130,13 @@
 .sync-meter b {min-width:44px;font-variant-numeric:tabular-nums}
 #sync-offline {color:#c04129}
 #ignored-domains {margin-top:18px}
-#ignored-domains .account-head span {color:var(--muted);font-size:13px}
-#free-domains {
+#ignored-domains .account-head span, #role-emails .account-head span {color:var(--muted);font-size:13px}
+#free-domains, #role-addresses {
     display:block;box-sizing:border-box;width:calc(100% - 40px);margin:0 20px 18px;resize:vertical;
     min-height:140px;padding:12px 14px;background:var(--bg);color:var(--text);
     border:1px solid var(--border);border-radius:9px;font:13px/1.6 monospace
 }
-#free-domains:focus {outline:2px solid var(--orange);outline-offset:1px}
+#free-domains:focus, #role-addresses:focus {outline:2px solid var(--orange);outline-offset:1px}
 .pref-card dl {margin:0}
 .pref-row,.pref-card footer,.pref-card p {
     padding:18px 24px;border-top:1px solid var(--border);font-size:13px;justify-content:space-between;

@@ -1,8 +1,16 @@
 x-sendra-env: &sendra-env
-      DATABASE_URL: postgresql+psycopg://sendra:${POSTGRES_PASSWORD:-sendra_dev}@postgres:5432/sendra
+      SENDRA_ENV: ${SENDRA_ENV:-development}
+      SENDRA_ADMIN_IDS: ${SENDRA_ADMIN_IDS:-}
+      REGISTRATION_CODE_HASH: ${REGISTRATION_CODE_HASH:-}
+      SESSION_IDLE: ${SESSION_IDLE:-1800}
+      SESSION_ABSOLUTE: ${SESSION_ABSOLUTE:-43200}
+      TRANSFER_LIMIT: ${TRANSFER_LIMIT:-120}
+      AUTH_LIMIT: ${AUTH_LIMIT:-12}
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-100}
+      DATABASE_URL: postgresql+psycopg://sendra:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@postgres:5432/sendra
       REDIS_URL: redis://redis:6379/0
       COMPANY_SYNC_INTERVAL_SECONDS: ${COMPANY_SYNC_INTERVAL_SECONDS:-300}
-      SECRET_KEY: ${SECRET_KEY:-change-this-in-production}
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY}
       UPLOAD_FOLDER: /app/uploads
       POINTS_EVENT_TOKEN: ${POINTS_EVENT_TOKEN:-}
       POINTS_WEBHOOK_URL: ${POINTS_WEBHOOK_URL:-}
@@ -154,6 +162,11 @@ services:
       default: null
   web:
     build: .
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "5"}
     restart: unless-stopped
     ports:
       - "17483:17483"
@@ -174,6 +187,11 @@ services:
       retries: 5
   worker:
     build: .
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "5"}
     restart: unless-stopped
     command: ["celery", "-A", "celery_worker.celery_app", "worker", "--loglevel=INFO", "--concurrency=2"]
     environment:
@@ -186,6 +204,11 @@ services:
         condition: service_healthy
   import-worker:
     build: .
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "5"}
     restart: unless-stopped
     command: ["celery", "-A", "celery_worker.celery_app", "worker", "--queues=imports", "--concurrency=1", "--prefetch-multiplier=1", "--loglevel=INFO"]
     environment: *sendra-env
@@ -196,6 +219,11 @@ services:
         condition: service_healthy
   validation-worker:
     build: .
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "5"}
     restart: unless-stopped
     command: ["celery", "-A", "celery_worker.celery_app", "worker", "--queues=validation", "--concurrency=1", "--prefetch-multiplier=1", "--loglevel=INFO"]
     environment:
@@ -206,6 +234,11 @@ services:
         condition: service_healthy
   company-discovery-worker:
     build: .
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "5"}
     restart: unless-stopped
     command: ["celery", "-A", "celery_worker.celery_app", "worker", "--queues=company-discovery", "--concurrency=1", "--prefetch-multiplier=1", "--loglevel=INFO"]
     environment: *sendra-env
@@ -214,6 +247,11 @@ services:
         condition: service_healthy
   segments-worker:
     build: .
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "5"}
     restart: unless-stopped
     command: ["celery", "-A", "celery_worker.celery_app", "worker", "--queues=segments", "--concurrency=1", "--prefetch-multiplier=1", "--loglevel=INFO"]
     environment: *sendra-env
@@ -222,6 +260,11 @@ services:
         condition: service_healthy
   automations-worker:
     build: .
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "5"}
     restart: unless-stopped
     command: ["celery", "-A", "celery_worker.celery_app", "worker", "--queues=automations", "--concurrency=1", "--prefetch-multiplier=1", "--loglevel=INFO"]
     environment: *sendra-env
@@ -230,14 +273,24 @@ services:
         condition: service_healthy
   beat:
     build: .
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "5"}
     restart: unless-stopped
-    command: ["celery", "-A", "celery_worker.celery_app", "beat", "--loglevel=INFO"]
+    command: ["celery", "-A", "celery_worker.celery_app", "beat", "--schedule=/tmp/celerybeat", "--loglevel=INFO"]
     environment: *sendra-env
     depends_on:
       web:
         condition: service_healthy
   drip:
     build: .
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "5"}
     restart: unless-stopped
     command: ["flask", "--app", "wsgi:app", "drip", "schedule"]
     environment: *sendra-env
@@ -246,6 +299,11 @@ services:
         condition: service_healthy
   flower:
     build: .
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "5"}
     restart: unless-stopped
     profiles: ["dev"]
     command: ["celery", "-A", "celery_worker.celery_app", "flower", "--port=5555"]
@@ -259,7 +317,7 @@ services:
     environment:
       POSTGRES_DB: sendra
       POSTGRES_USER: sendra
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-sendra_dev}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:

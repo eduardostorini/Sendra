@@ -44,10 +44,7 @@ def restrict():
 
 
 def admin():
-    if current_app.testing:
-        return True
-    emails = os.getenv("DELIVERY_ADMINS","").lower().split(",")
-    return bool(g.get("user") and (g.user.email.lower() in emails if emails!=[""] else g.user.id==1))
+    return bool(g.get("admin") or (current_app.testing and current_app.config.get("LOGIN_DISABLED")))
 
 
 def require_admin():

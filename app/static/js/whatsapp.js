@@ -65,6 +65,7 @@
     return value;
   }
   function reset(){
+    portraitObserver.disconnect();portraits.clear();$('Portrait').replaceChildren();
     cancelRecording();clearPhotos();expand(false);
     token='';peer=null;messages=[];entries=[];reply='';drafts.clear();listSeq++;msgSeq++;
     $('List').replaceChildren();log.replaceChildren();$('Text').value='';$('Find').value='';
@@ -101,15 +102,89 @@
     if(!confirm('Desconectar o WhatsApp deste espaço de trabalho para todos os membros?'))return;
     try{await api('logout');reset();sync()}catch(e){notice(e.message)}
   };
+  const portraits=new Map();
+  let portraitBusy=false, portraitTimer;
+  function avatar(x){
+    const initials=title(x).trim().split(/\s+/).slice(0,2).map(w=>w[0]).join('').toUpperCase();
+    const id=/@(c\.us|s\.whatsapp\.net|lid|g\.us)$/.test(x.id)?x.id:'';
+    return '<span class="waAvatar" data-avatar="'+esc(id)+'">'+esc(initials)+'</span>';
+  }
+  function paintPortrait(el,url){
+    if(!url||el.querySelector('img'))return;
+    const img=new Image();
+    img.referrerPolicy='no-referrer';
+    img.alt='';
+    img.hidden=true;
+    img.onload=()=>{
+      img.hidden=false;
+      if($('Portrait').contains(img))$('Portrait').disabled=false;
+    };
+    img.onerror=()=>{
+      img.remove();
+      if(portraits.get(el.dataset.avatar)?.url===url)
+        portraits.set(el.dataset.avatar,{expires:Date.now()+120000});
+    };
+    el.append(img);
+    img.src=url;
+  }
+  function schedulePortraits(){
+    clearTimeout(portraitTimer);
+    portraitTimer=setTimeout(fetchPortraits,200);
+  }
+  const portraitObserver=new IntersectionObserver(schedulePortraits,{root:$('List')});
+  function observePortraits(){
+    portraitObserver.disconnect();
+    for(const el of $('List').querySelectorAll('[data-avatar]')){
+      const cached=portraits.get(el.dataset.avatar);
+      if(cached?.expires>Date.now())paintPortrait(el,cached.url);
+      else portraitObserver.observe(el);
+    }
+    schedulePortraits();
+  }
+  async function fetchPortraits(){
+    if(portraitBusy||!token||document.hidden)return;
+    const ids=new Set();
+    const box=$('List').getBoundingClientRect();
+    for(const el of chat.querySelectorAll('#waPortrait [data-avatar],#waList [data-avatar]')){
+      if(!el.dataset.avatar||!el.offsetWidth)continue;
+      const rect=el.getBoundingClientRect();
+      if(!$('Portrait').contains(el)&&(rect.bottom<box.top||rect.top>box.bottom))continue;
+      const cached=portraits.get(el.dataset.avatar);
+      if(cached?.expires>Date.now())paintPortrait(el,cached.url);
+      else ids.add(el.dataset.avatar);
+    }
+    if(!ids.size)return;
+    const current=token, first=peer?.id;
+    const batch=[...ids].sort((a,b)=>Number(b===first)-Number(a===first)).slice(0,5);
+    portraitBusy=true;
+    try{
+      const {pictures}=await api('avatars',{ids:batch});
+      if(current!==token)return;
+      for(const id of batch){
+        const url=pictures?.[id];
+        portraits.set(id,{url,expires:Date.now()+(url?900000:180000)});
+      }
+    }catch{
+      if(current===token)for(const id of batch)portraits.set(id,{expires:Date.now()+60000});
+    }finally{
+      portraitBusy=false;
+      schedulePortraits();
+    }
+  }
+  $('Portrait').onclick=()=>{
+    const img=$('Portrait').querySelector('img');
+    if(img)show(title(peer),'<img class="waFullPhoto" referrerpolicy="no-referrer" alt="Foto de perfil" src="'+esc(img.src)+'">');
+  };
+
   function row(x,i){
     const name=title(x), info=x.lastMessage||x.lastMessageType||number(x)||x.company||'';
-    const initials=name.split(/\s+/).slice(0,2).map(w=>w[0]).join('').toUpperCase();
-    return '<button class="waRow '+(peer?.id===x.id?'sel':'')+'" data-row="'+i+'"><span class="waAvatar">'+esc(initials)+'</span><div class="waGrow"><b>'+esc(name)+'</b><small>'+esc(info)+'</small></div><div><small>'+time(x.timestamp)+'</small>'+(x.unreadCount?'<em>'+esc(x.unreadCount)+'</em>':'')+'</div></button>';
+    return '<button class="waRow '+(peer?.id===x.id?'sel':'')+'" data-row="'+i+'">'+avatar(x)+'<div class="waGrow"><b>'+esc(name)+'</b><small>'+esc(info)+'</small></div><div><small>'+time(x.timestamp)+'</small>'+(x.unreadCount?'<em>'+esc(x.unreadCount)+'</em>':'')+'</div></button>';
   }
   function renderList(){
     const term=$('Find').value.toLowerCase().trim();
     const html=entries.map((x,i)=> tab==='directory'||[title(x),number(x),x.lastMessage].join(' ').toLowerCase().includes(term)?row(x,i):'').join('');
     $('List').innerHTML=html||'<p>Nenhum resultado. Use o botão de nova conversa.</p>';
+    observePortraits();
   }
   async function list(){
     const n=++listSeq, items=[];
@@ -158,6 +233,7 @@
     $('Text').value=drafts.get(x.id)||'';$('Text').oninput();
     $('Query').value='';$('Query').hidden=true;
     chat.classList.add('inside');$('Welcome').hidden=true;$('Thread').hidden=false;
+    $('Portrait').disabled=true;$('Portrait').innerHTML=avatar(x);
     $('Peer').innerHTML='<b>'+esc(title(x))+'</b><small>'+esc(number(x)|| (x.isGroup?'Grupo':''))+'</small>';
     $('CRM').hidden=true;$('Link').hidden=x.isGroup||/@(g.us|newsletter|broadcast)$/.test(x.id);
     if(x.crmUrl){

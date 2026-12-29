@@ -39,7 +39,7 @@
   <td><span class="status delivery-badge" data-status="{{ label|lower }}">{{ label }}</span></td>
 {% endfor %}
 <td><a class="contact-score" href="{{ url_for('contacts.detail',contact_id=c.id,_anchor='contact-points') }}" title="View or edit score">{{ (c.point_total or 0)|point_value }}</a></td>
-<td>{% if c.email %}<div class="copy-cell"><span>{{ c.email }}</span><button type="button" onclick="copyText('{{ c.email }}')"><i data-lucide="copy"></i></button></div>{% else %}No email{% endif %}</td>
+<td>{% if c.email %}<div class="copy-cell"><span>{{ c.email }}</span>{% if is_role_email(c.email) %}<span title="Role-Based Emails" style="font-size:11px;font-weight:600;padding:3px 7px;border-radius:6px;white-space:nowrap;color:var(--text);background:var(--soft)">Role-based</span>{% endif %}<button type="button" onclick="copyText('{{ c.email }}')"><i data-lucide="copy"></i></button></div>{% else %}No email{% endif %}</td>
 <td>{{ phones(c) }}</td>
 {% if contact_lists is defined %}
 <td>

@@ -82,9 +82,17 @@
       {% endif %}
       {% for key,label in columns %}
         <label>{{ label }}
+          {% if key=='role_based_email' %}
+          <select name="{{ key }}" aria-label="Role-Based Emails">
+            <option value="">Any</option>
+            <option value="Yes" {{ 'selected' if args.get(key)=='Yes' }}>Yes</option>
+            <option value="No" {{ 'selected' if args.get(key)=='No' }}>No</option>
+          </select>
+          {% else %}
           <input type="search" name="{{ key }}" value="{{ args.get(key,'') }}" list="values-{{ key }}"
                  placeholder="{{ 'YYYY-MM-DD' if key in ('created','created_at') else 'Any' }}" autocomplete="off">
           <datalist id="values-{{ key }}"></datalist>
+          {% endif %}
         </label>
       {% endfor %}
       <div>
@@ -98,5 +106,5 @@
     </aside>
     <span role="status" class="directory-feedback"></span>
   </form>
-  <script defer src="{{ url_for('static', filename='js/directory.js', v='selection-2') }}"></script>
+  <script defer src="{{ url_for('static', filename='js/directory.js', v='role-filter-1') }}"></script>
 {% endmacro %}

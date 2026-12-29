@@ -24,24 +24,24 @@
 .send-progress [data-state=Paused] { color:#ca8118; }
 </style>
 <div class="send-progress" data-url="{{ status_url }}">
-  <a href="{{ url_for('.library') }}">← Campanhas</a>
-  <h1>Progresso do envio</h1>
+  <a href="{{ url_for('.library') }}">← Campaigns</a>
+  <h1>Delivery progress</h1>
   <p>{{ draft.internal_name }} · {{ draft.subject }}</p>
   <section>
-    <header><h2 id="send-phase" role="status">Consultando envios…</h2><strong id="send-percent">—</strong></header>
-    <progress aria-label="Progresso do envio"></progress>
+    <header><h2 id="send-phase" role="status">Checking delivery status…</h2><strong id="send-percent">—</strong></header>
+    <progress aria-label="Delivery progress"></progress>
     <p id="send-total"></p>
     <dl>
-      {% for key,label in [('Sent','Enviados'),('Sending','Em envio'),('Queued','Na fila'),('Failed','Falhas'),('Paused','Pausados'),('Cancelled','Cancelados')] %}
+      {% for key,label in [('Sent','Sent'),('Sending','Sending'),('Queued','Queued'),('Failed','Failed'),('Paused','Paused'),('Cancelled','Canceled')] %}
         <div><dt>{{ label }}</dt><dd data-state="{{ key }}">—</dd></div>
       {% endfor %}
     </dl>
   </section>
   <section>
-    <header><h2>Destinatários</h2><small id="send-update"></small></header>
-    <p>Até 5 e-mails em envio ou na fila e 8 processados. Fechar a tela mantém o envio em andamento.</p>
+    <header><h2>Recipients</h2><small id="send-update"></small></header>
+    <p>Showing up to 5 queued or outgoing emails and 8 processed emails. Delivery continues if you close this page.</p>
     <ul id="send-recipients"></ul>
   </section>
 </div>
 {% endblock %}
-{% block scripts %}<script defer src="{{ url_for('static',filename='js/send-progress.js') }}"></script>{% endblock %}
+{% block scripts %}<script defer src="{{ url_for('static',filename='js/send-progress.js',v='en-1') }}"></script>{% endblock %}

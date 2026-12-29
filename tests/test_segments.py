@@ -464,3 +464,58 @@ def test_non_free_email_uses_current_workspace_providers(client):
         tasks.refresh_segments.run()
         assert emails(free) == {"d@empresa.com.br"}
         assert emails(key) == {"a@GMAIL.COM", "b@mx.gmail.com", "c@notgmail.com"}
+
+
+def test_role_based_email_filters_scan_and_aliases(client, monkeypatch):
+    from app.modules.contacts.role_emails import scan_role_emails, job_id
+    from app.modules.contacts.models import BackgroundJob, utcnow
+    monkeypatch.setattr(scan_role_emails, "delay", scan_role_emails.run)
+    with client.application.app_context():
+        db.session.add_all([Contact(email="Sales+br@example.org"), Contact(email="financeiro@empresa.com.br"),
+                            Contact(email="ana.sales@example.org"), Contact(email="outside@example.org"),
+                            Contact(email="sales@other.org", workspace_id="other"), Contact(email=None),
+                            Contact(email="invalid"), Contact(email="info@example.org",deleted_at=utcnow())])
+        db.session.commit()
+    url = "/s/settings/background-jobs/role-based-emails"
+    assert "Role-Based Emails" in client.get("/s/settings/background-jobs").text
+    assert "Role-Based Emails" in client.get("/s/segments/new").text
+    assert client.post(url).status_code == 303
+    assert "Completed" in client.get(url).text
+    yes = create(client,"Generic",[("role_based_email","is true","")])
+    no = create(client,"Other",[("role_based_email","is false","")])
+    with client.application.app_context():
+        job = db.session.get(BackgroundJob,job_id("default"))
+        assert job.metadata_json["total"] == 4 and job.metadata_json["matched"] == 2
+        assert Membership.query.filter_by(segment_id=yes).count() == 2
+        assert Membership.query.filter_by(segment_id=no).count() == 2
+    page = client.get("/s/contacts?role_based_email=Yes").text
+    assert "Sales+br@example.org" in page and "Role-based</span>" in page
+    assert "ana.sales@example.org" not in page and "sales@other.org" not in page
+    page = client.get("/s/contacts?role_based_email=No").text
+    assert "ana.sales@example.org" in page and "financeiro@empresa.com.br" not in page
+    assert client.post(url,data={"aliases":"outside; help"}).status_code == 303
+    with client.application.app_context():
+        tasks.refresh_segments.run()
+        assert Membership.query.filter_by(segment_id=yes).one().contact_id == Contact.query.filter_by(email="outside@example.org").one().id
+        assert db.session.get(BackgroundJob,job_id("other")).metadata_json["matched"] == 1
+
+
+def test_paste_role_emails_and_ignored_domains(client, monkeypatch):
+    from app.modules.contacts.role_emails import scan_role_emails
+    monkeypatch.setattr(scan_role_emails, "delay", scan_role_emails.run)
+    url = "/s/settings/background-jobs"
+    assert 'textarea id="role-addresses"' in client.get(url).text
+    with client.application.app_context():
+        db.session.add_all(Contact(email=email) for email in (
+            "desk@example.org", "desk@another.org", "team+br@another.org"))
+        db.session.commit()
+    payload = "DESK@example.org; team@, team\ndesk@example.org"
+    assert client.post(url+"/role-based-emails", data={"aliases":payload}).status_code == 303
+    result = client.get("/s/contacts?role_based_email=Yes").text
+    assert "desk@example.org" in result and "team+br@another.org" in result
+    assert "desk@another.org" not in result
+    invalid = client.post(url+"/role-based-emails",data={"aliases":"oops@@example.org"})
+    assert invalid.status_code == 400 and "oops@@example.org" in invalid.text
+    assert client.post(url+"/ignored-domains", data={"domains":"alice@example.org\nbob@example.org, Gmail.com"}).status_code == 303
+    with client.application.app_context():
+        assert ContactPreference.query.one().preferences[DOMAIN_KEY] == ["example.org","gmail.com"]

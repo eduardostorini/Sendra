@@ -5,6 +5,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.extensions import db
 from app.modules.contacts.models import BackgroundJob, Contact, utcnow
+from app.modules.contacts.role_emails import scan_role_emails
 from .filters import matching_contacts
 from .models import Membership, Segment
 
@@ -72,6 +73,14 @@ def refresh_segments(workspace_id=None):
             queue_build(segment)
         else:
             db.session.rollback()
+
+    # Publish the same classification used by dynamic filters every 15 minutes.
+    for workspace in db.session.scalars(select(Contact.workspace_id).distinct()).all():
+        try:
+            scan_role_emails.run(workspace)
+        except Exception:
+            db.session.rollback()
+            current_app.logger.exception("Role email scan failed for workspace %s", workspace)
 
 
 SPLIT_JOB = "Dividir lista"
