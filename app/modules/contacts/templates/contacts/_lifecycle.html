@@ -3,7 +3,7 @@
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <label for="lifecycle-status">Lifecycle status</label>
   <select id="lifecycle-status" class="status status-{{ contact.lifecycle_status|lower|replace(' ','-') }}"
-          name="lifecycle_status" {{ 'disabled' if contact.deleted_at }}>
+          name="lifecycle_status" {{ 'disabled' if contact.deleted_at or contact.unsubscribed }}>
     {% if contact.lifecycle_status not in lifecycle_statuses %}
       <option selected disabled>{{ contact.lifecycle_status }}</option>
     {% endif %}

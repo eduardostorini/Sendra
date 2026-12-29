@@ -1,0 +1,77 @@
+{% extends 'layouts/base.html' %}
+{% macro num(n) %}{{ '{:,}'.format(n) }}{% endmacro %}
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static',filename='css/reports.css') }}">
+<div class="reports">
+  <header class="rp-top">
+    <div><h1>Reports</h1><p>Email performance · {{ first.strftime('%b %d, %Y') }} – {{ today.strftime('%b %d, %Y') }} · {{ zone }}</p></div>
+    <form method="get">
+      <select name="domain" aria-label="Sending domain" onchange="this.form.submit()">
+        <option value="">All sending domains</option>
+        {% for name in domains %}<option value="{{ name }}" {% if name==domain %}selected{% endif %}>{{ name }}</option>{% endfor %}
+      </select>
+      <select name="days" aria-label="Date range" onchange="this.form.submit()">
+        {% for n in (7,30,90) %}<option value="{{ n }}" {% if n==days %}selected{% endif %}>Last {{ n }} days</option>{% endfor %}
+      </select>
+      <button name="export" value="csv" class="btn"><i data-lucide="download"></i>Export CSV</button>
+    </form>
+  </header>
+  <div class="rp-stats">
+    <article><b><i data-lucide="send"></i>Sent</b><strong>{{ num(totals.sent) }}</strong><small>{{ num(totals.attempts) }} attempts</small></article>
+    {% for key,label,icon in [('opened','Open rate','mail-open'),('clicked','Click rate','mouse-pointer-click'),('replied','Reply rate','reply')] %}
+      {% set tracked=totals[key+'_tracked'] %}
+      <article><b><i data-lucide="{{ icon }}"></i>{{ label }}</b>
+        <strong>{{ rate(totals[key],tracked) }}</strong>
+        <small>{{ (num(totals[key]) ~ ' of ' ~ num(tracked) ~ ' tracked') if tracked else 'No tracking data' }}</small>
+      </article>
+    {% endfor %}
+  </div>
+  <div class="rp-charts">
+    <section>
+      <h2>Daily activity</h2>
+      <div class="rp-key">
+        {% for key,label in [('sent','Sent'),('failed','Failed'),('pending','Pending')] %}
+          <span><i class="{{ key }}"></i>{{ label }} <b>{{ num(totals[key]) }}</b></span>
+        {% endfor %}
+      </div>
+      {% if totals.attempts %}
+      <div class="rp-plot">
+        {% for day,row in daily.items() %}
+          {% set caption = day.strftime('%b %d') ~ ' · ' ~ row.sent ~ ' sent · ' ~ row.failed ~ ' failed · ' ~ row.pending ~ ' pending' %}
+          <div class="rp-day" tabindex="0" aria-label="{{ caption }}" data-caption="{{ caption }}">
+            {% for key in ('pending','failed','sent') %}{% if row[key] %}<span class="{{ key }}" style="height:{{ 100*row[key]/peak }}%"></span>{% endif %}{% endfor %}
+          </div>
+        {% endfor %}
+      </div>
+      <div class="rp-axis">{% for day in daily %}{% if loop.first or loop.last or loop.index0 in ((days/3)|round|int,(days*2/3)|round|int) %}<span>{{ day.strftime('%b %d') }}</span>{% endif %}{% endfor %}</div>
+      {% else %}<p class="rp-empty">No sends recorded in this period.</p>{% endif %}
+    </section>
+    <section>
+      <h2>Top recipient providers</h2><p>Share of send attempts</p>
+      {% for name,count in providers %}
+        <div class="rp-provider"><span>{{ name }}</span><b>{{ num(count) }}</b><small>{{ rate(count,totals.attempts) }}</small></div>
+        <progress value="{{ count }}" max="{{ totals.attempts }}" aria-label="{{ name }}"></progress>
+      {% else %}<p class="rp-empty">No provider data.</p>{% endfor %}
+    </section>
+  </div>
+  <section>
+    <header><h2>Campaign performance</h2><a href="/s/campaigns">View campaigns →</a></header>
+    {% if rows %}
+    <div class="rp-scroll"><table>
+      <thead><tr><th>Campaign name</th><th>Attempts</th><th>Sent</th><th>Open rate</th><th>Click rate</th><th>Reply rate</th><th>Failed</th><th>Complaints</th></tr></thead>
+      <tbody>
+      {% for name,row in rows %}
+        <tr><td>{{ name }}</td><td>{{ num(row.attempts) }}</td><td>{{ num(row.sent) }}</td>
+          {% for key in ('opened','clicked','replied') %}
+            <td title="{{ row[key] }} of {{ row[key+'_tracked'] }} tracked">{{ rate(row[key],row[key+'_tracked']) }}</td>
+          {% endfor %}
+          <td>{{ num(row.failed) }}</td><td>{{ num(row.complaints) }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+    <p>Campaigns and drip sequences with the same recorded name are grouped together. Rates use only tracked sends. A dash means tracking data is unavailable.</p>
+    {% else %}<p class="rp-empty">No campaign activity for these filters. <a href="{{ url_for('reports') }}">Reset filters</a></p>{% endif %}
+  </section>
+</div>
+{% endblock %}

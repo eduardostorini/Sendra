@@ -35,7 +35,7 @@
   {% for key,label in columns %}
     {% if args.get(key) %}{% set selected.count = selected.count + 1 %}{% endif %}
   {% endfor %}
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/directory.css', v='segments') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/directory.css', v='contact-status') }}">
   <form class="directory-form" method="get" data-suggestions="{{ url_for(endpoint, **(request.view_args or {})) }}">
     {% if entity == 'companies' %}
       <input type="hidden" name="industry_exact" value="{{ '1' if args.get('industry') and args.get('industry_exact')=='1' else '' }}">

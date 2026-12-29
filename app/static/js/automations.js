@@ -9,17 +9,64 @@
     const library = $('#flow-library');
     const title = $('#flow-title');
     const sources = JSON.parse($('#flow-sources').textContent);
-    function loadForm() {
-        sources.form = [];
+    const activate = $('#flow-activate');
+    const save = $('#flow-save');
+    const params = new URLSearchParams(location.search);
+    const listPage = $('#automation-list');
+    const csrf = () => $('meta[name=csrf-token]').content;
+    async function manageAutomation(event) {
+        const control = event.target.closest('[data-action]');
+        if (!control) return;
+        const row = control.closest('[data-automation-id]');
+        const action = control.dataset.action;
+        let body = {revision:Number(row.dataset.revision)};
+        if (action === 'rename') {
+            const current = row.querySelector('.automation-name').textContent.trim();
+            const name = prompt('Automation name', current);
+            if (name === null || name.trim() === current) return;
+            body.name = name;
+        }
+        if (action === 'cancel' && !confirm('Cancel this automation? New contacts will no longer enter it. Its history will be preserved.')) return;
+        control.disabled = true;
         try {
-            const draft = JSON.parse(localStorage.getItem('sendra.forms.draft.v1'));
-            if (draft) sources.form.push([draft.name || 'Untitled form', draft.name || 'Untitled form']);
-        } catch {
-            // Lists remain available when browser storage is disabled.
+            await api('/'+row.dataset.automationId+'/'+action, {method:'POST', body:JSON.stringify(body),
+                headers:{'Content-Type':'application/json','X-CSRFToken':csrf()}});
+            location.reload();
+        } catch (error) {
+            control.disabled = false;
+            alert(error.message);
         }
     }
-    loadForm();
-    window.addEventListener('storage',loadForm);
+    if (listPage) {
+        listPage.onclick = manageAutomation;
+        return;
+    }
+    // Refresh execution counts without replacing the graph or unsaved edits.
+    setInterval(async ()=>{
+        if (document.hidden || !record.enabled || library.disabled) return;
+        const current=record;
+        try {
+            const latest=await api('/'+current.id);
+            if (record!==current || library.disabled) return;
+            if (latest.revision!==current.revision) return note('Automation changed in another tab. Reload to see the latest version.');
+            Object.assign(record,latest);
+            showStatus();
+        } catch (error) {
+            note(error.message);
+        }
+    },60000);
+    function showStatus() {
+        const live = !!record.enabled;
+        activate.textContent = live ? 'Pause' : 'Activate';
+        activate.classList.toggle('live',live);
+        save.hidden = live;
+        const status = $('#flow-state');
+        status.classList.toggle('live',live);
+        status.textContent = live ? 'Active' : dirty ? 'Unsaved' : record.checked ? 'Paused' : record.id ? 'Saved' : 'Draft';
+        $('#flow-progress').textContent = record.checked ?
+            '· Last check '+new Date(record.checked).toLocaleString()+' · '+record.completed+' completed · '+
+            record.waiting+' waiting · '+record.failed+' failed' : live ? '· Awaiting first check' : '';
+    }
     const groups = {
         start: ['Start with', '#ef641b'],
         email: ['Communication', '#466dea'],
@@ -44,6 +91,7 @@
     }
     block('start','list','Contact list','list-checks',[list]);
     block('start','form','Form submission','clipboard-list',[form]);
+    block('start','properties','Contact matches filters','list-filter');
     block('email','send','Send email to contact','mail',[campaign]);
     block('email','notify','Send email to user','mail-check',[campaign,user]);
     block('email','results','Send form results','file-output',[user,field('Subject'),field('Message','textarea')]);
@@ -59,6 +107,7 @@
     block('logic','submitted','Form submitted','file-check',[form,...period],true);
     block('logic','visited','Page visited','globe',[link,...period],true);
     block('logic','end','End automation','flag');
+    block('crm','filter','Property filter','list-filter',[],true);
     block('crm','join','Add to list','list-plus',[list]);
     block('crm','leave','Remove from list','list-minus',[list]);
     block('crm','addTag','Add tag','tag',[tag]);
@@ -111,7 +160,7 @@
     const snapshot = () => JSON.stringify(graph);
     function markDirty() {
         dirty = true;
-        $('#flow-state').textContent = 'Unsaved';
+        $('#flow-state').textContent = record.enabled ? 'Active · Unsaved edits' : 'Unsaved';
     }
     function change(before=snapshot()) {
         past.push(before);
@@ -216,7 +265,20 @@
             wire(output(node(edge.from),edge.port),{x:target.x+width/2,y:target.y},edge);
         }
     }
+    const hasFilters = n => n.kind==='properties' || n.kind==='filter';
+    const filterLabels = Object.fromEntries([...$('#segment-rule').content.querySelectorAll('option')]
+        .map(option=>[option.value,option.textContent]));
+    function rulesFor(n) {
+        return n.values[1] ? JSON.parse(n.values[1]) : [];
+    }
     function summary(n) {
+        if (hasFilters(n)) {
+            const rules=rulesFor(n);
+            if (!rules.length) return 'Configure filters';
+            const first=rules[0];
+            const extra=rules.length>1 ? '+'+(rules.length-1)+(n.values[0]==='any'?' OR':' AND')+' · ' : '';
+            return extra+[filterLabels[first.field],first.operator,first.value].filter(Boolean).join(' ');
+        }
         const item = spec(n);
         return item.fields.map(({type},i)=>{
             const options=sources[type];
@@ -236,10 +298,10 @@
                 card.classList.add('choose-start');
                 make('strong',card,'','How do contacts enter?');
                 const row=make('div',card);
-                for (const key of ['list','form']) {
+                for (const key of ['list','form','properties']) {
                     const btn=button(row,'',()=>add(key),'btn');
                     icon(btn,catalog[key].icon);
-                    make('span',btn,'',key==='list'?'List':'Form');
+                    make('span',btn,'',({list:'List',form:'Form',properties:'Filter'})[key]);
                 }
                 continue;
             }
@@ -296,8 +358,9 @@
         render();
     }
     function add(kind,position) {
-        const item=catalog[kind];
         const first=node(1);
+        if (kind==='filter' && first.kind==='start') kind='properties';
+        const item=catalog[kind];
         if (item.group==='start') {
             change();
             Object.assign(first,{kind,values:[]},position || {});
@@ -307,7 +370,7 @@
             return;
         }
         if (first.kind==='start') {
-            note('Choose a list or form to start.');
+            note('Choose a list, form or filter to start.');
             return;
         }
         const prev=graph.nodes.at(-1);
@@ -330,7 +393,7 @@
         render();
         if (position.y*zoom+panY+145>view.clientHeight || position.x*zoom+panX<0 ||
             (position.x+width)*zoom+panX>view.clientWidth) fit();
-        if (item.fields.length) configure(n);
+        if (item.fields.length || hasFilters(n)) configure(n);
     }
     function configure(n) {
         resetSelection();
@@ -338,7 +401,17 @@
         const box=$('#flow-config');
         box.replaceChildren();
         $('#flow-label').textContent=item.label;
+        panel.classList.toggle('has-filters',hasFilters(n));
         panel.hidden=false;
+        if (hasFilters(n)) {
+            make('p',box,'flow-filter-help',n.kind==='properties'
+                ? 'Enroll matching contacts now and check for new matches every 15 minutes. Each contact enters once.'
+                : 'Matching contacts follow Yes. All others follow No.');
+            box.append($('#flow-filter-editor').content.cloneNode(true));
+            box.elements.match.value=n.values[0] || 'all';
+            const rules=rulesFor(n);
+            window.segmentRules(box,rules.length ? rules : [{}]);
+        }
         const inputs=item.fields.map(({label,type},index)=>{
             const wrap=make('label',box,'',label);
             const options=Array.isArray(type) ? type.map(v=>[v,v]) : sources[type];
@@ -374,15 +447,32 @@
         make('button',actions,'btn primary','Done');
         box.onsubmit=event=>{
             event.preventDefault();
+            if (hasFilters(n)) {
+                const missing=[...box.querySelectorAll('[name=value][required]')].find(el=>!el.value.trim());
+                if (missing) {
+                    missing.focus();
+                    return note('Enter a value for each filter.');
+                }
+            }
             change();
-            n.values=inputs.map(el=>el.value.trim());
+            if (hasFilters(n)) {
+                const filters=[...box.querySelectorAll('.rule')].map(row=>({
+                    field:row.querySelector('[name=field]').value,
+                    operator:row.querySelector('[name=operator]').value,
+                    value:row.querySelector('[name=value]').value.trim()
+                }));
+                n.values=[box.elements.match.value,JSON.stringify(filters)];
+            } else {
+                n.values=inputs.map(el=>el.value.trim());
+            }
             resetSelection();
             render();
         };
-        if (inputs.length) inputs[0].focus();
+        if (hasFilters(n)) box.querySelector('[name=field]').focus();
+        else if (inputs.length) inputs[0].focus();
     }
     function validate() {
-        if(node(1).kind==='start') return 'Select a list or form.';
+        if(node(1).kind==='start') return 'Select a list, form or filter.';
         const reached=new Set([1]);
         for (const id of reached) {
             const n=node(id);
@@ -390,7 +480,7 @@
                 const value=n.values[index];
                 return !value || (sources[type] && !sources[type].some(([key])=>key===value));
             });
-            if (invalid) {
+            if (invalid || (hasFilters(n) && !rulesFor(n).length)) {
                 configure(n);
                 return 'Complete the block settings.';
             }
@@ -532,10 +622,10 @@
                 graph.edges = graph.edges.filter(e => !removed.has(e.from) && !removed.has(e.to));
             }
             title.value=record.name || '';
-            history.replaceState(null,'',root.dataset.url+(record.id?'?draft='+record.id:''));
+            history.replaceState(null,'',root.dataset.url+(record.id?'?draft='+record.id:'?new=1'));
             dirty=false;
             past.length=future.length=0;
-            $('#flow-state').textContent=record.id?'Saved':'Draft';
+            showStatus();
             resetSelection();
             render();
             fit();
@@ -548,40 +638,66 @@
             note(err.message);
         }
     };
-    $('#flow-save').onclick=async event=>{
+    save.onclick=()=>persist(false);
+    activate.onclick=async ()=>{
+        if (!record.enabled) return persist(true);
+        activate.disabled=library.disabled=true;
+        try {
+            Object.assign(record,await api('/'+record.id+'/pause',{method:'POST',
+                body:JSON.stringify({revision:record.revision}),headers:{
+                    'Content-Type':'application/json','X-CSRFToken':$('meta[name=csrf-token]').content
+                }}));
+            library.selectedOptions[0].textContent=record.name;
+            showStatus();
+            note('');
+        } catch (err) {
+            note(err.message);
+        } finally {
+            activate.disabled=library.disabled=false;
+        }
+    };
+    async function persist(enabled) {
         if (!panel.hidden) {
             const form=$('#flow-config');
             if (!form.reportValidity()) return;
             form.requestSubmit();
+            if (!panel.hidden) return;
         }
         if (!title.value.trim()) {
             title.focus();
             return note('Enter an automation name.');
         }
-        const payload=JSON.stringify({id:record.id,revision:record.revision,name:title.value,graph});
+        if (enabled) {
+            const issue=validate();
+            if (issue) return note(issue);
+            const audience=node(1).kind==='properties' ? 'existing and future contacts matching the property filters'
+                : node(1).kind==='list'?'existing and new list members':'new submissions from identified contacts';
+            if (!confirm('Activate this automation for '+audience+'? Each contact runs once. Checks run every 15 minutes.')) return;
+        }
+        const payload=JSON.stringify({id:record.id,revision:record.revision,name:title.value,graph,enabled});
         const original=snapshot();
         const name=title.value;
-        const save=event.currentTarget;
-        save.disabled=library.disabled=true;
+        activate.disabled=save.disabled=library.disabled=true;
         try {
             record=await api('',{method:'POST',body:payload,headers:{
                 'Content-Type':'application/json','X-CSRFToken':$('meta[name=csrf-token]').content
             }});
+            record.name=name;
             let option=Array.from(library.options).find(o=>o.value===String(record.id));
             if (!option) {
                 option=new Option(name,record.id);
                 library.add(option,1);
             }
-            option.textContent=name;
+            option.textContent=name+(record.enabled?' · Active':'');
             library.value=record.id;
             history.replaceState(null,'',root.dataset.url+'?draft='+record.id);
             dirty=original!==snapshot() || name!==title.value;
-            $('#flow-state').textContent=dirty?'Unsaved':'Saved';
+            showStatus();
             note('');
         } catch (err) {
             note(err.message);
         } finally {
-            save.disabled=library.disabled=false;
+            activate.disabled=save.disabled=library.disabled=false;
         }
     };
     $('#flow-search').oninput=palette;
@@ -606,7 +722,7 @@
     palette();
     render();
     fit();
-    const draftId=new URLSearchParams(location.search).get('draft');
+    const draftId=params.get('draft');
     if (draftId && Array.from(library.options).some(opt=>opt.value===draftId)) {
         library.value=draftId;
         library.onchange();

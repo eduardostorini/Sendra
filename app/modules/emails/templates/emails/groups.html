@@ -1,0 +1,45 @@
+{% extends 'layouts/base.html' %}
+{% block content %}
+<style>
+.send-groups {max-width:1040px;margin:0 auto}
+.send-groups h1 {font-size:26px;margin:0 0 6px}
+.send-groups h2 {font-size:16px;margin:0 0 14px}
+.send-groups p {color:var(--muted);font-size:13px;line-height:1.55;margin:6px 0 16px}
+.send-groups section {padding:22px;margin:20px 0;border-radius:14px;border:1px solid var(--border);background:var(--card)}
+.send-groups form {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.send-groups input {flex:1;min-width:160px;border:1px solid var(--border);background:var(--bg);color:inherit;border-radius:9px;padding:11px;font:inherit;font-size:14px}
+.send-groups .group-row {display:grid;grid-template-columns:minmax(130px,1fr) repeat(2,minmax(90px,18%));align-items:center;gap:10px;padding:14px 0;border-top:1px solid var(--border);font-size:13px;font-variant-numeric:tabular-nums}
+.send-groups .group-row span {text-align:right}
+.send-groups .group-row strong {overflow-wrap:anywhere}
+.send-groups .group-head {font-size:12px;color:var(--muted);border:0}
+.send-groups .data-card {overflow:auto}
+</style>
+<div class="send-groups">
+  <div class="page-heading">
+    <div><h1>Send Group</h1><p>Prevent duplicate emails across campaigns and mailing lists.</p></div>
+    <a href="{{ url_for('campaigns.library') }}" class="btn">Campaigns <i data-lucide="arrow-right"></i></a>
+  </div>
+  <section>
+    <h2>Create a send group</h2>
+    <form method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input name="name" aria-label="Group name" placeholder="e.g. December newsletter" maxlength="120" required>
+      <button type="submit" class="btn primary"><i data-lucide="plus"></i>Create group</button>
+    </form>
+  </section>
+  <section class="data-card">
+    <h2>Send groups</h2>
+    <p>In <b>Send to list</b>, select the same group for each campaign. The group reserves each address as soon as an email is queued. It stays reserved while the send is paused, in progress or complete. Failed or cancelled sends release the address for another attempt.</p>
+    {% if rows %}
+      <div class="group-row group-head"><b>Group</b><span>Sent</span><span>Reserved</span></div>
+      {% for group,reserved,sent in rows %}
+        <div class="group-row">
+          <strong>{{ group.name }}</strong><span>{{ '{:,}'.format(sent or 0) }}</span><span>{{ '{:,}'.format(reserved or 0) }}</span>
+        </div>
+      {% endfor %}
+    {% else %}
+      <p>Create your first group to prevent duplicate sends.</p>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

@@ -160,8 +160,8 @@ def rich(text, values):
     return Markup(text.replace("\n", "<br>"))
 
 
-def render_body(design, preheader, values, editing=False):
-    return render_template("emails/body.html", theme=design["theme"], blocks=design["blocks"],
+def render_body(design, preheader, values, editing=False, tracking_url=None):
+    return render_template("emails/body.html", theme=design["theme"], blocks=design["blocks"], tracking_url=tracking_url,
                            preheader=personalize(preheader, values), editing=editing,
                            rich=lambda text: rich(text, values))
 
@@ -183,7 +183,7 @@ def delivery_options(draft, contact, attributes):
     return name, sender
 
 
-def message_file(draft, contact=None, attributes=None, *, user_address=None, custom_keys=None):
+def message_file(draft, contact=None, attributes=None, *, user_address=None, custom_keys=None, delivery=None):
     name, sender = delivery_options(draft, None if user_address else contact, attributes or {})
     if not sender or not draft.subject:
         raise ValueError("Enter a subject and a From address to export the message.")
@@ -191,6 +191,9 @@ def message_file(draft, contact=None, attributes=None, *, user_address=None, cus
     message = EmailMessage()
     message["Subject"] = clean_text(personalize(draft.subject, values), 1000)
     message["From"] = formataddr((name, sender))
+    from .mailbox import find_account, tracking_base
+    from .footer import footer
+    account = find_account(draft.from_address) if contact or user_address else None
     message["To"] = normalize_email(user_address or (contact.email if contact else SAMPLE["email"]))
     if draft.reply_to:
         message["Reply-To"] = draft.reply_to
@@ -198,13 +201,33 @@ def message_file(draft, contact=None, attributes=None, *, user_address=None, cus
         message["Bcc"] = draft.bcc
     for header in draft.headers:
         message[header["name"]] = header["value"]
+    design = draft.design
+    tracking_url = None
+    if delivery:
+        message["Message-ID"] = f"<sendra-{delivery.token}@{sender.rsplit('@', 1)[1]}>"
+        base = tracking_base(account)
+        if base.startswith(("https://", "http://")):
+            tracking_url = f"{base}/campaign-events/{delivery.token}"
+            delivery.opened = delivery.clicked = False
+            delivery.links = []
+            design = dict(design, blocks=[dict(block) for block in design["blocks"]])
+            for block in design["blocks"]:
+                key = "link" if block["kind"] == "image" else "url"
+                if block.get(key, "").startswith(("https://", "http://")):
+                    delivery.links.append(block[key])
+                    block[key] = f"{tracking_url}/{len(delivery.links)-1}"
     plain = []
-    for item in draft.design["blocks"]:
+    for item in design["blocks"]:
         plain.append("\n".join(personalize(item[key], values) for key in (
             "label", "text", "body", "left_title", "left", "right_title", "right", "author", "alt", "link", "url"
         ) if item.get(key) and not item[key].startswith("data:")))
+    plain_footer, html_footer = footer(message, account, values, contact, delivery)
+    if plain_footer:
+        plain.append(plain_footer)
     message.set_content("\n\n".join(plain))
-    body = render_body(draft.design, draft.preheader, values)
+    body = render_body(design, draft.preheader, values, tracking_url=tracking_url)
+    if html_footer:
+        body = body.replace("</body>", str(html_footer) + "</body>", 1)
     images = []
     for item in draft.design["blocks"]:
         if item["kind"] == "image" and item["url"].startswith("data:"):

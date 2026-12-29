@@ -26,8 +26,9 @@
     border-radius: 50%;
     background: currentColor;
 }
-.delivery-badge[data-status="valid"] { background: #ecfdf5; color: #15803d; border-color: #bbf7d0; }
-.delivery-badge:is([data-status="invalid"],[data-status="bounced"]) {
+.delivery-badge:is([data-status="valid"],[data-status="subscribed"]) { background: #ecfdf5; color: #15803d; border-color: #bbf7d0; }
+.delivery-badge:is([data-status="invalid"],[data-status="bounced"],
+                   [data-status="unsubscribed"],[data-status="manually unsubscribed"]) {
     background: #fef2f2;
     color: #b91c1c;
     border-color: #fecaca;
@@ -36,6 +37,11 @@
     background: #fffbeb;
     color: #92400e;
     border-color: #fde68a;
+}
+.delivery-badge:is([data-status="blocked"],[data-status="blacklisted"]) {
+    background:#fce7f3;
+    color:#9d174d;
+    border-color:#fbcfe8;
 }
 .contacts-directory {
     display: grid;

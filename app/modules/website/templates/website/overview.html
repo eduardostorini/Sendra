@@ -1,0 +1,38 @@
+<div class="wm-stats">
+  <section><small class="wm-online">Active visitors</small><strong id="wm-active">{{ online_count|default(0) }}</strong></section>
+  {% for label, value in [('Page views', totals[0]), ('Unique visitors', totals[1]), ('Known contacts', totals[2])] %}
+    <section><small>{{ label }} · {{ period }}</small><strong>{{ '{:,}'.format(value) }}</strong></section>
+  {% endfor %}
+</div>
+{% if totals[0] %}
+<div class="wm-charts">
+  <section>
+    <div class="wm-head"><h2>Page views</h2><span>{{ 'Hourly' if period == '24h' else 'Daily' }} · {{ browser_timezone().key }}</span></div>
+    <div class="wm-timeline">
+      {% for start, count in series %}
+        {% set time = start|browser_time %}
+        {% set caption = time.strftime('%d %b, %H:%M') ~ ' – ' ~ ((start + interval)|browser_time).strftime('%d %b, %H:%M') ~ ' · ' ~ count ~ ' views' %}
+        <div class="wm-slot" tabindex="0" aria-label="{{ caption }}" title="{{ caption }}">
+          <i style="height:{{ count * 100 / peak }}%"></i>
+          {% if count == peak and loop.index0 == peak_index %}<b>{{ count }}</b>{% endif %}
+          <small>{{ time.strftime('%H:%M' if period == '24h' else '%d %b') }}</small>
+        </div>
+      {% endfor %}
+    </div>
+  </section>
+  {% for title, counts in rankings %}
+    <section class="wm-ranking">
+      <div class="wm-head"><h2>{{ title }}</h2><span>Views</span></div>
+      {% for label, count in counts.most_common(5) %}
+        <div class="wm-rank">
+          <div class="wm-head"><b title="{{ label }}">{{ label }}</b><span>{{ count }} · {{ '{:.1%}'.format(count / totals[0]) }}</span></div>
+          <div><i style="width:{{ count * 100 / totals[0] }}%"></i></div>
+        </div>
+      {% endfor %}
+      {% if title == 'Locations' %}<p>Browser time zones are shown when location is unavailable.</p>{% endif %}
+    </section>
+  {% endfor %}
+</div>
+{% else %}
+<section><h2>No page views in this period</h2><p>Charts will appear here when visits are recorded.</p></section>
+{% endif %}

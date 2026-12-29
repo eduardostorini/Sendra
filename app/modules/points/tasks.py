@@ -12,6 +12,7 @@ from celery import shared_task
 from flask import current_app
 
 from app.extensions import db
+from app.saturation import SaturationService
 
 from ..contacts.models import Contact, ContactActivity
 from ..emails.message import message_file
@@ -81,7 +82,27 @@ def deliver_mail(job, contact, attributes):
     if not draft:
         raise ValueError("The selected email no longer exists.")
     raw = message_file(draft, contact, attributes, user_address=job.recipient or None)
-    send_smtp(raw)
+    if job.action != "email.send":
+        send_smtp(raw)
+        return draft.internal_name
+    decision = SaturationService(contact.workspace_id).reserve(contact, f"points:{job.id}",
+        campaign=f"points:{job.trigger_id}", seller=draft.from_address)
+    if not decision.allowed:
+        job.status, job.detail = "Skipped", decision.reason
+        if decision.action == "delay":
+            job.status = "Queued"
+            db.session.commit()
+            deliver_trigger.apply_async(args=(job.id,), eta=decision.due)
+        return None
+    db.session.commit()
+    try:
+        send_smtp(raw)
+    except Exception:
+        db.session.rollback()
+        SaturationService.complete(decision.token, False)
+        db.session.commit()
+        raise
+    SaturationService.complete(decision.token, True)
     return draft.internal_name
 
 
@@ -124,6 +145,9 @@ def deliver_trigger(job_id):
             job.status, job.detail = "Delivered", "Integration accepted the contact."
         else:
             title = deliver_mail(job, contact, attributes)
+            if title is None:
+                db.session.commit()
+                return
             job.status, job.detail = "Sent", title
             if job.action == "email.send":
                 db.session.add(

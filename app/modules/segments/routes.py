@@ -4,7 +4,8 @@ from sqlalchemy.exc import IntegrityError
 
 from app.extensions import db, workspace_key
 from app.modules.contacts.models import Contact
-from app.modules.contacts.services import contact_base, contact_columns, contact_page
+from app.modules.contacts.services import contact_base, contact_columns, contact_page, save_contact
+from app.modules.contacts.validators import normalize_email
 from app.modules.tables import query_link, suggestions
 from .filters import GROUPS, LABELS, OPERATORS, kind, validate_rules
 from .models import Membership, Segment
@@ -28,20 +29,40 @@ def find_segment(segment_id, lock=False):
     return query.first_or_404()
 
 
-def directory():
-    counts = select(Membership.segment_id, func.count().label("total")).join(
+EMAIL_STATUSES = ("Valid", "Catch-all", "Risky", "Invalid", "Bounced", "Unknown", "Unverified")
+
+
+SUBSCRIPTION_STATUSES = ("Subscribed", "Unsubscribed", "Manually Unsubscribed", "Blocked", "Blacklisted", "Unknown")
+
+
+def directory(query):
+    # Count each stored spelling once per segment, including imported statuses.
+    counts = select(Membership.segment_id, Contact.email_status, Contact.subscription_status, func.count().label("total")).join(
         Contact, Contact.id == Membership.contact_id
     ).where(Contact.deleted_at.is_(None), Contact.workspace_id == workspace_key()).group_by(
-        Membership.segment_id
+        Membership.segment_id, Contact.email_status, Contact.subscription_status
     ).subquery()
-    return lists().outerjoin(counts, counts.c.segment_id == Segment.id).add_columns(
-        func.coalesce(counts.c.total, 0).label("total")
-    )
+    records = query.outerjoin(counts, counts.c.segment_id == Segment.id).add_columns(
+        counts.c.email_status, counts.c.subscription_status, counts.c.total
+    ).order_by(Segment.created_at.desc(), Segment.id)
+    labels = {name.lower(): name for name in EMAIL_STATUSES}
+    labels["not valid"] = "Invalid"
+    subscription_labels = {name.lower(): name for name in SUBSCRIPTION_STATUSES}
+    segments = {}
+    for segment, status, subscription, total in records:
+        distribution, subscriptions = segments.setdefault(segment, ({}, {}))
+        if total:
+            label = labels.get(status.strip().lower(), "Other")
+            distribution[label] = distribution.get(label, 0) + total
+            label = subscription_labels.get(subscription.strip().lower(), "Other")
+            subscriptions[label] = subscriptions.get(label, 0) + total
+    return [(segment, sum(emails.values()), emails, subscriptions)
+            for segment, (emails, subscriptions) in segments.items()]
 
 
 @segments_bp.get("")
 def index():
-    query = directory()
+    query = lists()
     term = request.args.get("q", "").strip()
     if term:
         query = query.filter(func.lower(Segment.name).contains(term.lower(), autoescape=True))
@@ -50,9 +71,11 @@ def index():
         query = query.filter(Segment.revision == 0)
     elif tab == "dynamic":
         query = query.filter(Segment.revision > 0)
-    rows = query.order_by(Segment.created_at.desc(), Segment.id).all()
+    rows = directory(query)
     return render_template("segments/list.html", active="segments", rows=rows, tab=tab, term=term,
-                           busy=any(s.status in ("Queued", "Building") for s, _ in rows))
+                           email_statuses=(*EMAIL_STATUSES, "Other"),
+                           subscription_statuses=(*SUBSCRIPTION_STATUSES, "Other"),
+                           busy=any(s.status in ("Queued", "Building") for s, _, _, _ in rows))
 
 
 @segments_bp.route("/new", methods=["GET", "POST"])
@@ -142,13 +165,32 @@ def membership(segment_id):
         ids = request.form.getlist("remove") or request.form.getlist("contact_ids")
         Membership.query.filter(Membership.segment_id == segment.id, Membership.contact_id.in_(ids)).delete()
     else:
-        contact = Contact.query.filter_by(workspace_id=segment.workspace_id, deleted_at=None,
-                                          email=request.form.get("email", "").strip().lower()).first()
-        if not contact:
-            flash("No active contact found for that email.", "error")
-            return redirect(url_for("segments.detail", segment_id=segment.id))
-        if not db.session.get(Membership, (segment.id, contact.id)):
+        target = url_for("segments.detail", segment_id=segment.id)
+        try:
+            email = normalize_email(request.form.get("email"))
+            contact = Contact.query.filter(
+                Contact.workspace_id == segment.workspace_id, func.lower(Contact.email) == email
+            ).order_by(Contact.deleted_at.is_not(None)).first()
+            if contact and contact.deleted_at:
+                flash("This contact is in the trash. Restore it before adding it to a list.", "error")
+                return redirect(target)
+            created = contact is None
+            if created:
+                contact = save_contact({"email": email}, commit=False)
+            if db.session.get(Membership, (segment.id, contact.id)):
+                flash("This contact is already on the list.", "success")
+                return redirect(target)
             db.session.add(Membership(segment_id=segment.id, contact_id=contact.id))
+            db.session.commit()
+        except ValueError as error:
+            db.session.rollback()
+            flash(str(error), "error")
+        except IntegrityError:
+            db.session.rollback()
+            flash("The contact or list changed. Please try again.", "error")
+        else:
+            flash("Contact created and added to the list." if created else "Contact added to the list.", "success")
+        return redirect(target)
     db.session.commit()
     return redirect(url_for("segments.detail", segment_id=segment_id))
 

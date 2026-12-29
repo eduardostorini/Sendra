@@ -1,14 +1,50 @@
 {% extends 'layouts/base.html' %}
 {% block content %}
-<link rel="stylesheet" href="{{ url_for('static',filename='css/automations.css') }}">
+<link rel="stylesheet" href="{{ url_for('static',filename='css/automations.css',v='filters') }}">
 <section id="flow" data-url="{{ url_for('automations.editor') }}">
+  {% if 'draft' not in request.args and 'new' not in request.args %}
+  <section id="automation-list">
+    <header class="automation-list-head">
+      <div><h1>Automations</h1><p>Automatic checks every 15 minutes</p></div>
+      <a class="btn primary" href="{{ url_for('automations.editor', new=1) }}"><i data-lucide="plus"></i>New automation</a>
+    </header>
+    <div class="data-card automation-table">
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th>Automation</th><th>Status</th><th>Contacts</th><th>Pending</th><th>Completed</th><th>Failed</th><th>Last check</th><th><span class="sr-only">Actions</span></th></tr></thead>
+          <tbody>
+          {% for item in drafts %}
+            {% set stats = state(item, counts.get(item.id, {})) %}
+            <tr data-automation-id="{{ item.id }}" data-revision="{{ item.revision }}">
+              <td><a class="automation-name" href="{{ url_for('automations.editor', draft=item.id) }}">{{ item.name }}</a><small>#{{ item.id }}</small></td>
+              <td><span class="automation-status {{ 'cancelled' if stats.cancelled else 'active' if stats.enabled else 'paused' }}">{{ 'Cancelled' if stats.cancelled else 'Active' if stats.enabled else 'Paused' }}</span></td>
+              <td><strong>{{ stats.contacts }}</strong></td><td>{{ stats.waiting }}</td><td>{{ stats.completed }}</td><td>{{ stats.failed }}</td>
+              <td class="automation-date">{{ item.checked_at.strftime('%d/%m/%Y %H:%M') if item.checked_at else 'Not checked yet' }}</td>
+              <td><div class="automation-actions">
+                <a class="btn compact" href="{{ url_for('automations.editor', draft=item.id) }}"><i data-lucide="pencil"></i>Edit</a>
+                <button class="btn compact" data-action="rename"><i data-lucide="type"></i>Rename</button>
+                {% if not stats.cancelled %}<button class="btn compact" data-action="{{ 'pause' if stats.enabled else 'resume' }}"><i data-lucide="{{ 'pause' if stats.enabled else 'play' }}"></i>{{ 'Pause' if stats.enabled else 'Resume' }}</button>
+                <button class="btn compact danger" data-action="cancel"><i data-lucide="circle-x"></i>Cancel</button>{% endif %}
+              </div></td>
+            </tr>
+          {% else %}
+            <tr><td colspan="8" class="automation-empty">No automations yet. Create your first flow to get started.</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+  {% else %}
+  <section id="automation-editor">
   <header class="flow-head">
     <div>
+      <a class="back-link" href="{{ url_for('automations.editor') }}">← All automations</a>
       <h1>Automations</h1>
       <div class="flow-name">
         <select id="flow-library" aria-label="Open saved automation">
           <option value="">New automation</option>
-          {% for draft in drafts %}<option value="{{ draft.id }}">{{ draft.name }}</option>{% endfor %}
+          {% for draft in drafts %}<option value="{{ draft.id }}">{{ draft.name }}{{ ' · Active' if draft.enabled }}</option>{% endfor %}
         </select>
         <input id="flow-title" aria-label="Automation name" maxlength="160" placeholder="Untitled automation">
       </div>
@@ -17,6 +53,12 @@
       <span id="flow-state" role="status">Draft</span>
       <button class="btn" id="flow-test"><i data-lucide="play"></i>Test flow</button>
       <button class="btn primary" id="flow-save"><i data-lucide="save"></i>Save draft</button>
+      <button class="btn primary" id="flow-activate">Activate</button>
+    </div>
+    <div class="flow-schedule">
+      <i data-lucide="clock"></i>
+      <span>Automatic checks every 15 minutes</span>
+      <span id="flow-progress" role="status"></span>
     </div>
   </header>
   <div class="flow-frame">
@@ -55,7 +97,16 @@
     <div class="flow-tools"></div>
     <button class="btn" id="flow-end">Close</button>
   </dialog>
+  </section>
+  {% endif %}
 </section>
+{% if 'new' in request.args or 'draft' in request.args %}
+<template id="flow-filter-editor">
+  {% include "segments/controls.html" %}
+  <p class="flow-filter-help">Uses the same properties and operators as dynamic lists. Dates use UTC.</p>
+</template>
+{% include "segments/rules.html" %}
+{% endif %}
 <script id="flow-sources" type="application/json">{{ sources|tojson }}</script>
 {% endblock %}
-{% block scripts %}<script defer src="{{ url_for('static',filename='js/automations.js') }}"></script>{% endblock %}
+{% block scripts %}<script defer src="{{ url_for('static',filename='js/automations.js',v='filters') }}"></script>{% endblock %}

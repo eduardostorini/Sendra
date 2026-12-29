@@ -9,9 +9,34 @@
 .segments .status-failed { color:#b91c1c; background:#fef2f2; }
 .segments .status-building, .segments .status-queued { color:var(--orange); background:var(--soft); }
 .segments .contact-cell small { display:block; color:var(--muted); margin-top:4px; }
+.email-breakdown { width:220px; font-size:12px; font-variant-numeric:tabular-nums; }
+.email-breakdown summary { display:flex; align-items:center; gap:8px; cursor:pointer; white-space:nowrap; }
+.email-breakdown summary::-webkit-details-marker { display:none; }
+.email-breakdown summary svg { width:14px; height:14px; color:var(--muted); }
+.email-breakdown[open] summary svg { transform:rotate(180deg); }
+.email-bar { display:flex; flex:1; height:9px; border-radius:6px; overflow:hidden; }
+.email-part { background:#94a3b8; }
+.email-part[data-status="Unsubscribed"] { background:#ed5757; }
+.email-part[data-status="Manually Unsubscribed"] { background:#e59c1a; }
+.email-part[data-status="Blocked"] { background:#a42c55; }
+.email-part[data-status="Blacklisted"] { background:#475569; }
+.email-part[data-status="Subscribed"],
+.email-part[data-status="Valid"] { background:#16a36a; }
+.email-part[data-status="Catch-all"] { background:#3982df; }
+.email-part[data-status="Risky"] { background:#e59c1a; }
+.email-part[data-status="Invalid"] { background:#ed5757; }
+.email-part[data-status="Bounced"] { background:#a42c55; }
+.email-part[data-status="Unknown"] { background:#8970ce; }
+.email-part[data-status="Unverified"] { background:#cbd5e1; }
+.email-stat { display:flex; align-items:center; gap:7px; margin-top:8px; }
+.email-stat .email-part { width:8px; height:8px; border-radius:50%; }
+.email-stat b { margin-left:auto; }
+.email-stat span:last-child { width:48px; color:var(--muted); text-align:right; }
 .segments .empty-state { text-align:center; padding:64px 20px; }
 .segments .empty-state .btn { margin-top:18px; }
 .segments .delete-segment { margin-top:20px; color:#dc2626; }
+.segments .segment-row-actions { display:flex; align-items:center; gap:6px; margin:0; }
+.segments .segment-row-actions .delete-segment { margin:0; }
 .segment-summary, .segment-editor .data-card { margin-bottom:16px; padding:22px; }
 .segment-summary { display:flex; align-items:center; gap:10px; flex-wrap:wrap; font-size:12px; }
 .segment-summary span { background:var(--bg); border:1px solid var(--border); padding:7px 12px; border-radius:8px; overflow-wrap:anywhere; }

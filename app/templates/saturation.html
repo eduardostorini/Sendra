@@ -1,0 +1,74 @@
+{% extends 'layouts/base.html' %}
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static',filename='css/status.min.css') }}">
+<link rel="stylesheet" href="{{ url_for('static',filename='css/saturation.css') }}">
+<div id="pressure" class="flex flex-col gap-4" data-tab="{{ tab }}" x-data="{advanced:false}">
+  <header><div><small>COMMERCIAL PRESSURE</small><h1>Saturation <span id="live">Connecting</span></h1></div>
+    <label>Autopilot
+      <select id="pilot">{% for mode in modes %}<option value="{{mode}}" {{ 'selected' if config_data.mode==mode }}>{{ ['Monitoring','Preventive','Smart'][loop.index0] }}</option>{% endfor %}</select>
+    </label>
+  </header>
+  <nav>{% for slug,caption in saturation_pages.items() %}<a href="/s/saturation/{{slug}}" class="{{'current' if slug==tab}}">{{ caption }}</a>{% endfor %}</nav>
+  <div id="pressure-message" role="status"></div>
+  {% if tab=='rules' %}
+  <form id="rules">
+    <section><h2>Contact frequency & company limits</h2>
+      <div class="inputs">{% for field,value in config_data.limits.items() %}<label>{{field.replace('_',' ')|title}} {{'· hours' if field=='interval' else '· days' if field=='rest'}}<input type="number" min="1" required value="{{value}}" data-section="limits" data-key="{{field}}"></label>{% endfor %}</div>
+    </section>
+    <section><h2>Interaction weights</h2><div class="inputs">{% for field,value in config_data.points.items() %}<label>{{field.replace('_',' ')|title}}<input type="number" min="-100" max="100" required value="{{value}}" data-section="points" data-key="{{field}}"></label>{% endfor %}</div></section>
+    <section><h2>Rest periods & recovery</h2>
+      <div class="inputs">{% for label in levels %}<label>{{label}} · from %<input data-section="thresholds" data-key="{{loop.index0}}" type="number" min="0" max="100" required value="{{config_data.thresholds[loop.index0]}}"></label>
+        <label>{{label}} · hours<input type="number" min="0" required data-section="hours" data-key="{{loop.index0}}" value="{{config_data.hours[loop.index0]}}"></label>{% endfor %}</div>
+      <h3>Remaining weight by age</h3><div class="inputs">{% for day,pct in config_data.weights %}<label>Day {{day}} · %<input type="number" min="0" max="100" required data-section="weights" data-key="{{loop.index0}}" value="{{pct}}"></label>{% endfor %}</div>
+    </section>
+    <section><h2>Targeted rules</h2><p>Use the campaign key from History, a segment ID, seller address, company key, stage, channel or communication type.</p>
+    <div id="scopes"></div><button type="button" id="new-rule">+ Add rule</button>
+    <h3>Company size</h3><p>Match the CRM field company_size or employees.</p>
+    <div id="sizes"></div><button type="button" id="new-size">+ Size limit</button>
+    <h3>Priority</h3><p>{{ kinds|join(' → ') }}</p>
+    <div id="priorities"></div><button type="button" id="new-priority">+ Campaign priority</button></section>
+    <button class="accent" type="submit">Save saturation rules</button>
+  </form>
+  {% else %}
+  <form id="filters">
+    <div class="line">
+      <input name="q" placeholder="Search contact, email or company" type="search" aria-label="Search">
+      <select name="days" aria-label="Period">{% for d in [1,7,15,30,60,90] %}<option value="{{d}}" {{'selected' if d==30}}>Last {{d}} days</option>{% endfor %}</select>
+      <select name="segment" aria-label="List"><option value="">All segments</option>{% for x in segments %}<option value="{{x.id}}">{{x.name}} · {{x.id}}</option>{% endfor %}</select>
+      <button type="button" @click="advanced=!advanced">Filters</button><button type="reset">Reset</button>
+      {% if tab=='contacts' %}<a href="/s/saturation/export" id="export">Export CSV</a>{% endif %}
+    </div>
+    <div class="line" x-show="advanced" x-cloak>
+      <input name="campaign" placeholder="Campaign key"><input name="seller" placeholder="Seller"><input name="company" placeholder="Company key">
+      <select name="channel"><option value="">All channels</option>{% for ch in channels.values()|unique %}<option>{{ch}}</option>{% endfor %}</select>
+      {% if tab=='contacts' %}
+      <input name="stage" placeholder="Lifecycle stage"><select name="level"><option value="">All levels</option>{% for level in levels %}<option value="{{loop.index0}}">{{level}}</option>{% endfor %}</select>
+      <select name="sort"><option value="">Email</option><option value="score">Highest pressure</option><option value="week">Most sends · 7d</option></select>
+      {% elif tab=='history' %}<input name="state" placeholder="Event status">{% endif %}
+    </div>
+  </form>
+  {% if tab=='overview' %}
+  <div class="cards" id="stats"></div>
+  <div class="charts">
+    {% for key,heading in [('trend','Average saturation · 30 days'),('levels','Contacts by level'),('channel','Sends by channel'),('campaign','Sends by campaign'),('seller','Sends by seller'),('volume','Most contacted · sends'),('forecast','7-day recovery · existing activity'),('heat','Activity by weekday & hour')] %}
+    <section><h2>{{heading}}</h2><div class="plot" id="plot-{{key}}">{% if key!='heat' %}<canvas></canvas>{% endif %}</div></section>
+    {% endfor %}
+  </div><section><h2>Weekly report</h2><div class="scroll" id="weekly"></div></section>
+  {% else %}
+  <section><header><h2>{{ saturation_pages[tab] }}</h2><small id="total"></small></header>
+    {% if tab=='contacts' %}<div class="line">
+      <select id="bulk"><option value="">Bulk actions</option>{% for key,label in [('hold','Pause'),('suspend','Suspend'),('resume','Clear manual pause'),('schedule','Reschedule'),('cancel','Remove from campaigns'),('owner','Assign owner'),('suppression','Add to suppression list')] %}<option value="{{key}}">{{label}}</option>{% endfor %}</select><button id="apply">Apply</button>
+    </div>{% endif %}
+    <div class="scroll" id="grid"></div>
+    <footer><button id="prev">Previous</button><span id="number"></span><button id="next">Next</button></footer>
+  </section>
+  {% endif %}
+  {% endif %}
+  <dialog id="profile"><button id="dismiss" aria-label="Close">×</button><div id="person"></div></dialog>
+  <script type="application/json" id="rules-data">{{ dict(settings=config_data,levels=levels,kinds=kinds,channels=channels,responses=responses)|tojson }}</script>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static',filename='js/chart.umd.js') }}"></script>
+<script src="{{ url_for('static',filename='js/saturation.js') }}"></script>
+{% endblock %}

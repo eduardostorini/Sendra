@@ -29,7 +29,8 @@ def contact_columns():
         "first_name": name, "email": Contact.email, "company_name": Contact.company_name,
         "job_title": Contact.job_title, "location": location, "city": Contact.city,
         "country": Contact.country, "lifecycle_status": Contact.lifecycle_status,
-        "points": score_column(), "email_status": Contact.email_status, "created_at": day_value(Contact.created_at),
+        "points": score_column(), "email_status": Contact.email_status,
+        "subscription_status": Contact.subscription_status, "created_at": day_value(Contact.created_at),
     }
 
 
@@ -103,6 +104,9 @@ def save_contact(data, contact=None, source="Manual", *, commit=True):
             data["subscription_status"] = "Unknown"
         if (data.get("lifecycle_status") or contact.lifecycle_status) == "Blacklisted":
             data["lifecycle_status"] = "Lead"
+    subscription = data.get("subscription_status") or contact.subscription_status
+    if subscription in {"Unsubscribed", "Manually Unsubscribed"}:
+        data["lifecycle_status"] = "Inactive"
     changes = []
     for field in ALLOWED_FIELDS:
         if field in data:

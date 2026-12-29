@@ -35,8 +35,9 @@
     <div class="toolbar">
       <form class="segment-actions" method="post" action="{{ url_for('segments.membership',segment_id=segment.id) }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <input type="email" placeholder="Existing contact email" name="email" required aria-label="Existing contact email">
-        <button class="btn compact">Add member</button>
+        <input type="email" placeholder="Contact email" name="email" required aria-label="Contact email">
+        <button class="btn primary compact">Add member</button>
+        <small>New email addresses will be saved as contacts.</small>
       </form>
     </div>
   {% endif %}

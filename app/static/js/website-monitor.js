@@ -1,9 +1,11 @@
 (() => {
     'use strict';
     const script = document.currentScript;
-    const site = script.dataset.site;
-    if (!site || navigator.globalPrivacyControl || navigator.doNotTrack === '1') return;
+    if (!script || navigator.globalPrivacyControl || navigator.doNotTrack === '1') return;
     const endpoint = new URL(script.src);
+    // GTM's injectScript API takes a URL, without custom attributes.
+    const site = script.dataset.site || endpoint.searchParams.get('site');
+    if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(site)) return;
     if (window.top === window && endpoint.origin === location.origin && location.pathname.startsWith('/s/')) return;
     endpoint.pathname = endpoint.pathname.replace(/\/static\/js\/website-monitor\.js$/, '/website/' + site + '/view');
     endpoint.search = '';

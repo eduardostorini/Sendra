@@ -1,0 +1,11 @@
+.registration {display:grid;place-items:center;min-height:100dvh;padding:22px 14px;background:var(--bg)}
+.registration main {width:min(440px,100%);padding:clamp(22px,5vw,36px);border:1px solid var(--border);border-radius:18px;background:var(--card);box-shadow:var(--shadow)}
+.registration h1 {font-size:26px;letter-spacing:-.8px;margin:28px 0 20px}
+.registration form,.registration label {display:grid;gap:16px}
+.registration label {gap:7px;font-size:13px;font-weight:600}
+.registration input {min-width:0;width:100%;padding:11px 12px;font-size:16px;font-weight:400;border:1px solid var(--border);border-radius:9px;background:var(--card)}
+.registration input:focus {outline:3px solid var(--soft);border-color:var(--orange)}
+.registration [role=alert] {color:#a52216;background:#fff1ee;border-radius:8px;padding:12px}
+.registration .btn {height:44px;font-size:14px;margin-top:5px}
+.registration a:not(.btn) {color:var(--orange);font-weight:600}
+.registration .account-switch {text-align:center;color:var(--muted);font-size:13px;margin:22px 0 0}

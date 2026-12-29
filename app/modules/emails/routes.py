@@ -2,7 +2,7 @@ import json
 from copy import deepcopy
 from io import BytesIO
 
-from flask import Blueprint, abort, flash, jsonify, redirect, render_template, request, send_file, url_for
+from flask import Blueprint, abort, current_app, flash, jsonify, redirect, render_template, request, send_file, url_for
 from sqlalchemy.orm.exc import StaleDataError
 from werkzeug.utils import secure_filename
 
@@ -12,10 +12,12 @@ from ..contacts.validators import normalize_email
 from ..drip.models import SendingAccount
 from ..segments.models import SegmentAttributes
 from .catalog import BLOCKS, TEMPLATES
-from .delivery import available_lists, send_list, send_test
+from .delivery import available_lists, deliver_list, send_list, send_test
+from .metrics import campaign_metrics
 from .message import (FONTS, MAX_BYTES, MAX_FILES, SAMPLE, TOKENS, campaign_fields, clean_design, clean_headers,
                       clean_text, delivery_options, message_file, personalize, recipient_values, render_body)
-from .models import EmailAttachment, EmailDraft
+from .groups import groups
+from .models import CampaignDelivery, EmailAttachment, EmailDraft, SendGroup
 
 emails_bp = Blueprint("emails", __name__, url_prefix="/s/emails", template_folder="templates")
 SETTINGS = ("internal_name", "subject", "preheader", "from_name", "from_address", "reply_to",
@@ -56,7 +58,48 @@ def library():
     previews = {key: render_body(value["design"], value["preheader"], SAMPLE)
                 for key, value in TEMPLATES.items() if key != "blank"}
     return render_template("emails/library.html", title=request.blueprint.title(), active=request.blueprint, templates=TEMPLATES,
-                           previews=previews, page=page, term=term)
+                           previews=previews, page=page, term=term,
+                           metrics=campaign_metrics(page.items) if request.blueprint == "campaigns" else {})
+
+
+def pending(draft):
+    return CampaignDelivery.query.filter_by(campaign_id=draft.id).filter(
+        CampaignDelivery.status.in_(["Queued", "Paused", "Sending"]))
+
+
+@emails_bp.post("/<int:key>/control/<action>")
+def control(key, action):
+    if request.blueprint != "campaigns" or action not in ("pause", "resume", "cancel"):
+        abort(404)
+    draft = drafts().filter_by(id=key).with_for_update().first_or_404()
+    if draft.cancelled or request.form.get("revision", type=int) != draft.revision:
+        abort(409)
+    jobs = pending(draft)
+    batches = []
+    if action == "cancel":
+        draft.cancelled = True
+        jobs.filter(CampaignDelivery.status != "Sending").update({"status": "Cancelled"})
+    elif action == "pause":
+        if not jobs.filter_by(status="Queued").update({"status": "Paused"}):
+            abort(409)
+    else:
+        paused = jobs.filter_by(status="Paused")
+        batches = [row.batch for row in paused.with_entities(CampaignDelivery.batch).distinct()]
+        if not batches:
+            abort(409)
+        paused.update({"status": "Queued"})
+    from app.queue_data import QueueEvent
+    db.session.add(QueueEvent(kind="campaign", campaign=key, level="ADMIN",
+                              message=f"{draft.internal_name} · {action}"))
+    db.session.commit()
+    for batch in batches:
+        try:
+            deliver_list.delay(batch)
+        except Exception:
+            CampaignDelivery.query.filter_by(batch=batch, status="Queued").update({"status": "Paused"})
+            db.session.commit()
+            flash("Could not resume delivery. Check the queue and retry.", "error")
+    return redirect(url_for(".library", q=request.form.get("q", ""), page=request.form.get("page", 1, type=int)), 303)
 
 
 @emails_bp.get("/new")
@@ -64,6 +107,11 @@ def library():
 def editor(key=None):
     accounts = SendingAccount.available()
     draft = get_draft(key) if key else None
+    locked = paused = False
+    if draft and draft.is_campaign:
+        statuses = {row.status for row in pending(draft).with_entities(CampaignDelivery.status).distinct()}
+        paused = "Paused" in statuses
+        locked = draft.cancelled or bool(statuses - {"Paused"})
     starter = TEMPLATES.get(request.args.get("template", "blank"))
     if not draft and not starter:
         abort(404)
@@ -76,11 +124,16 @@ def editor(key=None):
     if not data["from_address"] and accounts:
         data["from_address"] = accounts[0].address
         data["from_name"] = data["from_name"] or accounts[0].sender
-    return render_template("emails/editor.html", title="Campaign builder" if request.blueprint == "campaigns" else "Email builder",
-                           accounts=accounts,
+        data["reply_to"] = data["reply_to"] or accounts[0].reply_to
+    from app.settings import browser_timezone
+    return render_template("emails/editor.html", campaign_zone=browser_timezone().key, title="Campaign builder" if request.blueprint == "campaigns" else "Email builder",
+                           accounts=accounts, locked=locked, paused=paused,
                            active=request.blueprint, data=data,
                            draft=draft, blocks={kind: dict(kind=kind, **props) for kind, props in BLOCKS.items()},
                            fonts=FONTS, tokens=TOKENS, custom_fields=campaign_fields(),
+                           send_groups=groups().order_by(SendGroup.name).all() if request.blueprint == "campaigns" else [],
+                           group_locked=bool(draft and draft.send_group_id and CampaignDelivery.query.filter_by(
+                               campaign_id=draft.id).first()),
                            lists=available_lists().all() if request.blueprint == "campaigns" else [])
 
 
@@ -100,17 +153,71 @@ def campaign_test(key):
     return send_test(draft, address)
 
 
+@emails_bp.get("/<int:key>/progress")
+def progress(key):
+    if request.blueprint != "campaigns":
+        abort(404)
+    draft = get_draft(key)
+    batch = request.args.get("batch")
+    jobs = CampaignDelivery.query.filter_by(campaign_id=draft.id)
+    if batch:
+        jobs = jobs.filter_by(batch=batch)
+    counts = dict(jobs.with_entities(CampaignDelivery.status, db.func.count()).group_by(
+        CampaignDelivery.status
+    ).all())
+    if not counts:
+        abort(404)
+    if request.args.get("live"):
+        # Match the worker's contact order and keep each refresh bounded.
+        status = CampaignDelivery.status
+        rows = jobs.with_entities(CampaignDelivery.address, status)
+        upcoming = rows.filter(status.in_(("Sending", "Queued", "Paused"))).order_by(
+            db.case((status == "Sending", 0), (status == "Queued", 1), else_=2),
+            CampaignDelivery.contact_id
+        ).limit(5).all()
+        processed = rows.filter(status.in_(("Sent", "Failed", "Cancelled"))).order_by(
+            CampaignDelivery.contact_id.desc()
+        ).limit(8).all()
+        response = jsonify(counts=counts, recipients=[dict(email=email, status=state)
+                                                     for email, state in upcoming + processed])
+    else:
+        response = current_app.make_response(render_template(
+            "emails/progress.html", title="Progresso do envio", active="campaigns", draft=draft,
+            status_url=url_for(".progress", key=key, batch=batch, live=1)
+        ))
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
 @emails_bp.post("/<int:key>/send-list")
 def campaign_send(key):
     if request.blueprint != "campaigns":
         abort(404)
     draft = drafts().filter_by(id=key).with_for_update().first_or_404()
+    if draft.cancelled or pending(draft).filter_by(status="Paused").first():
+        return jsonify(error="This campaign is paused or cancelled."), 409
     if request.form.get("revision", type=int) != draft.revision:
         return jsonify(error="Campaign changed. Reload the editor."), 409
     segment = available_lists().filter_by(id=request.form.get("segment", type=int)).first()
     if not segment:
         return jsonify(error="Select a ready list and try again."), 400
-    return send_list(draft, segment, request.form.get("confirmation"))
+    group_id = draft.send_group_id
+    if "send_group" in request.form:
+        raw = request.form["send_group"]
+        group_id = request.form.get("send_group", type=int) if raw else None
+        if raw and (not group_id or not groups().filter_by(id=group_id).first()):
+            return jsonify(error="Choose a valid Send Group."), 400
+    if group_id != draft.send_group_id and draft.send_group_id and CampaignDelivery.query.filter_by(
+            campaign_id=draft.id).first():
+        return jsonify(error="This campaign already belongs to a Send Group. Reload the editor."), 409
+    scheduled_at = None
+    if request.form.get("schedule"):
+        from app.send_status import parse_time
+        from app.queue_data import now
+        scheduled_at = parse_time(request.form["schedule"])
+        if scheduled_at <= now():
+            return jsonify(error="Select a future time."), 400
+    return send_list(draft, segment, request.form.get("confirmation"), group_id, scheduled_at, request.form.get("pressure_plan","auto"))
 
 
 def populate(draft, data):
@@ -150,7 +257,8 @@ def update_files(draft):
 @emails_bp.post("/save")
 @emails_bp.post("/<int:key>/save")
 def save(key=None):
-    draft = get_draft(key) if key else EmailDraft(workspace_id=workspace_key(), is_campaign=request.blueprint == "campaigns")
+    draft = drafts().filter_by(id=key).with_for_update().first_or_404() if key else EmailDraft(
+        workspace_id=workspace_key(), is_campaign=request.blueprint == "campaigns")
     try:
         payload = request.files.get("message")
         data = json.load(payload.stream) if payload else json.loads(request.form.get("message", ""))
@@ -158,10 +266,15 @@ def save(key=None):
             raise ValueError("Invalid email data.")
         if key and data.get("revision") != draft.revision:
             raise StaleDataError()
+        if key and draft.is_campaign:
+            if draft.cancelled or pending(draft).filter(CampaignDelivery.status != "Paused").first():
+                return jsonify(error="Pause queued deliveries and wait for in-flight messages before editing."), 409
         populate(draft, data)
         update_files(draft)
         if key:
             draft.revision += 1
+            if draft.is_campaign:
+                pending(draft).filter_by(status="Paused").update({"revision": draft.revision})
         db.session.add(draft)
         db.session.commit()
     except StaleDataError:
@@ -233,6 +346,7 @@ def export(key, kind):
 def duplicate(key):
     original = get_draft(key)
     copy = EmailDraft(workspace_id=original.workspace_id, is_campaign=original.is_campaign,
+                      send_group_id=original.send_group_id,
                       **{field: deepcopy(getattr(original, field)) for field in SETTINGS})
     copy.internal_name = original.internal_name[:173] + " (copy)"
     copy.attachments = [EmailAttachment(filename=a.filename, size=a.size, content=a.content) for a in original.attachments]
@@ -243,7 +357,9 @@ def duplicate(key):
 
 @emails_bp.post("/<int:key>/delete")
 def delete(key):
-    draft = get_draft(key)
+    draft = drafts().filter_by(id=key).with_for_update().first_or_404()
+    if draft.is_campaign and (draft.cancelled or CampaignDelivery.query.filter_by(campaign_id=key).first()):
+        abort(409)
     if request.form.get("revision", type=int) != draft.revision:
         abort(409)
     db.session.delete(draft)

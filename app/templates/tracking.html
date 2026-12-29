@@ -1,0 +1,75 @@
+{% extends 'layouts/base.html' %}
+{% block content %}
+<style>
+.tracking {max-width:1080px;margin:auto}
+.tracking h1 {font-size:26px;margin:6px 0}
+.tracking p,.tracking small {color:var(--muted);line-height:1.55;font-size:13px}
+.tracking section {padding:22px;margin:18px 0}
+.tracking .dns-record,.tracking form,.tracking .checks {display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.tracking .dns-record {background:var(--soft);padding:14px;border-radius:10px;overflow-wrap:anywhere}
+.tracking form {margin-top:14px}
+.tracking input {flex:1;min-width:150px;border:1px solid var(--border);border-radius:9px;padding:11px;background:var(--bg);color:inherit}
+.tracking .checks {margin:15px 0 8px;font-size:13px}
+.tracking .checks span {display:flex;align-items:center;gap:6px}
+.tracking .checks i {height:9px;width:9px;background:#e3a026;border-radius:50%}
+.tracking .checks .ok {background:#16a36a}
+.tracking .checks .wait {background:#94a3b8}
+.tracking .checks b {margin-left:auto}
+.tracking .live {color:#16a36a}
+</style>
+<div class="tracking">
+  <h1>Tracking</h1>
+  <p>Personalize os links de abertura, clique e descadastro por conta de envio.</p>
+  <section class="data-card">
+    <b>Configuração DNS</b>
+    <p>Crie o registro abaixo no DNS do seu domínio. Troque links pelo subdomínio escolhido e use o modo Somente DNS.</p>
+    <div class="dns-record"><b>CNAME</b><code>links</code><span>→</span><strong>{{ target or 'Defina CAMPAIGN_PUBLIC_URL' }}</strong></div>
+    <p>Depois de validar o CNAME, o Sendra solicita o certificado e testa o HTTPS automaticamente. A emissão pode levar alguns minutos. Mantenha o CNAME para a renovação.</p>
+  </section>
+  <section class="data-card">
+    <b>Adicionar domínio</b>
+    <form method="post" action="/s/tracking">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input name="domain" aria-label="Novo domínio de tracking" required maxlength="253" placeholder="links.empresa.com">
+      <button class="btn primary">Adicionar e verificar</button>
+    </form>
+  </section>
+  {% for row in domains %}
+    {% set domain = row.domain %}
+    {% set check = row.result %}
+    {% set live = active_domain(check) %}
+    <section class="data-card">
+      <form method="post" action="/s/tracking">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="domain" value="{{ domain }}">
+        <b style="flex:1;overflow-wrap:anywhere">{{ domain }}</b>
+        <button class="btn">Verificar novamente</button>
+      </form>
+        <div class="checks">
+        {% for key,label in [('dns','CNAME'),('ssl','AutoSSL'),('https','HTTPS · Sendra')] %}
+          <span><i class="{{ 'ok' if check.get(key) else 'wait' if key != 'dns' and not check.dns else '' }}"></i>{{ label }} · {{ 'OK' if check.get(key) else 'Pendente' }}</span>
+        {% endfor %}
+        <b class="{{ 'live' if live }}">{{ 'Ativo' if live else 'Pendente' }}</b>
+        </div>
+        <small>{% if live %}Certificado válido até {{ check.expires }}{% elif check.https %}Validação expirada. Verifique novamente.{% else %}{{ check.message or 'Aguardando verificação' }}{% endif %}</small>
+
+    </section>
+  {% endfor %}
+  <h2>Contas de envio</h2>
+  <datalist id="tracking-options">{% for row in domains %}<option value="{{ row.domain }}">{% endfor %}</datalist>
+  {% for account in accounts %}
+    {% set settings = account.mail_settings or {} %}
+    {% set domain = settings.get('tracking_domain', '') %}
+    <section class="data-card">
+      <b>{{ account.address }}</b>
+      <form method="post" action="{{ url_for('tracking.configure', key=account.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input aria-label="Domínio de tracking de {{ account.address }}" list="tracking-options" name="domain" maxlength="253" placeholder="links.empresa.com" value="{{ domain }}">
+        <button class="btn primary">Salvar e verificar</button>
+        {% if domain %}<button class="btn" type="submit" name="reset" value="1">Usar padrão</button>{% endif %}
+      </form>
+      {% if not domain %}<p>Domínio padrão · {{ target }}</p>{% endif %}
+    </section>
+  {% else %}<a href="/s/settings/email-accounts/new" class="btn primary">Adicionar conta de e-mail</a>{% endfor %}
+</div>
+{% endblock %}

@@ -1,0 +1,129 @@
+{% extends 'layouts/base.html' %}
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static',filename='css/status.min.css') }}">
+<link rel="stylesheet" href="{{ url_for('static',filename='css/send-status.css',v='drip-profile-2') }}">
+<div id="send-status" data-drip="{{ 1 if drip_queue else 0 }}" class="flex flex-col gap-4" x-data="{advanced:false, logsOpen:true}" data-workspace="{{ workspace }}" data-zone="{{ zone }}" data-date="{{ today }}">
+  {% if drip_queue %}<a class="dr-queue-back" href="/s/drip-campaign">← Drip Campaign</a>{% endif %}
+  <header class="sq-between">
+    <div class="sq-line"><h1>{{ 'Drip sending queue' if drip_queue else 'Status' }}</h1><span id="connection">Connecting…</span></div>
+    <div class="sq-line"><small id="updated"></small><button class="btn" id="refresh"><i data-lucide="refresh-cw"></i>Refresh</button></div>
+  </header>
+  <div id="stats" class="grid grid-cols-2 gap-3 md:grid-cols-4"></div>
+  {% if drip_queue %}
+    <div class="sq-line" id="dr-queue-bar">
+      <label>Campaign
+        <select name="group" form="filters" aria-label="Drip campaign">
+          <option value="">All drip campaigns</option>
+          {% for seq in sequences %}<option value="drip:{{ seq.id }}" {{ 'selected' if selected_sequence==seq.id }}>{{ seq.name }} · #{{ seq.id }}</option>{% endfor %}
+        </select>
+      </label>
+      <label>Step <input type="number" min="1" name="step" form="filters" placeholder="All"></label>
+      <label>Send date · {{ zone }} <input type="date" name="date" form="filters"></label>
+      <a class="btn" href="/s/saturation/waiting">Saturation holds</a>
+    </div>
+  {% else %}
+  <div class="grid gap-4 xl:grid-cols-2">
+    {% for kind,label,icon in [('campaign','Campaigns','megaphone'),('drip','Drip Campaigns','workflow')] %}
+    <section>
+      <header><h2><i data-lucide="{{ icon }}"></i>{{ label }}</h2><a href="{{ '/s/campaigns' if kind=='campaign' else '/s/drip-campaign' }}">View all ↗</a></header>
+      <div id="{{ kind }}-cards" class="sq-list">Loading…</div>
+    </section>
+    {% endfor %}
+  </div>
+  <section>
+    <header><h2>Scheduled volume</h2>
+      <div class="sq-line">
+        <select id="period" aria-label="Chart period">
+          {% for value,label in [('today','Today by hour'),('7','Next 7 days'),('15','Next 15 days'),('30','Next 30 days'),('90','Next 90 days'),('custom','Custom dates')] %}
+            <option value="{{ value }}" {% if value=='7' %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        <input type="date" id="from" aria-label="First date" value="{{ today }}" hidden>
+        <input type="date" id="to" aria-label="Last date" value="{{ today }}" hidden>
+      </div>
+    </header>
+    <div class="sq-chart"><canvas id="volume" aria-label="Scheduled email volume"></canvas></div>
+    <small id="chart-note"></small>
+  </section>
+  {% endif %}
+  <section id="schedules">
+    <header><h2>{{ "Recipients" if drip_queue else "Scheduled emails" }} <span id="matched"></span></h2><button class="btn" id="export">Export CSV</button></header>
+    <form id="filters" class="mt-4" @submit.prevent>
+      <div class="sq-line">
+        <input type="search" name="q" placeholder="Search recipient, email, domain, company, subject, campaign, sender or ID" aria-label="Search schedules">
+        {% if drip_queue %}<input type="hidden" name="kind" value="drip"><input type="hidden" name="queue" value="drip">{% else %}
+        <select name="kind" aria-label="Type"><option value="">All types</option><option value="campaign">Campaign</option><option value="drip">Drip Campaign</option></select>
+        {% endif %}
+        <select name="state" aria-label="Status">{% if drip_queue %}<option value="Open" selected>Open queue</option>{% endif %}<option value="">All statuses</option>{% for state in ['Scheduled','Queued','Sending','Sent','Failed','Paused','Cancelled'] %}<option>{{ state }}</option>{% endfor %}</select>
+        <button type="button" class="btn" @click="advanced=!advanced"><i data-lucide="sliders-horizontal"></i>Filters</button>
+        <button type="reset" class="btn">Clear</button>
+      </div>
+      <div x-show="advanced" x-cloak class="grid gap-3 mt-4 sm:grid-cols-2 lg:grid-cols-4">
+        {% if not drip_queue %}<label>Campaign<select name="group"><option value="">All campaigns</option></select></label>{% endif %}
+        {% if not drip_queue %}<label>Date<input type="date" name="date"></label>{% endif %}
+        <label>From ({{ zone }})<input type="datetime-local" name="start"></label>
+        <label>Until (exclusive)<input type="datetime-local" name="end"></label>
+        <label>SMTP server<select name="server"><option value="">All servers</option></select></label>
+        <label>Sender<select name="sender"><option value="">All senders</option></select></label>
+        <label>Recipient domain<input name="domain" placeholder="example.com"></label>
+        {% if not drip_queue %}<label>Step<input name="step" type="number" min="1"></label>{% endif %}
+        {% for key,title,options in [('list_id','Contact list',lists),('tag','Tag',tags)] %}
+        <label>{{ title }}<select name="{{ key }}"><option value="">All</option>{% for key_id,name in options %}<option value="{{ key_id }}">{{ name }}</option>{% endfor %}</select></label>
+        {% endfor %}
+        <label>Saved filters<select id="presets"><option value="">Select a filter</option></select></label>
+        <div class="sq-line"><button class="btn" type="button" id="save-filter">Save filter</button><button class="btn" type="button" id="remove-filter">Delete filter</button></div>
+      </div>
+    </form>
+    <div class="sq-line" id="summary"></div>
+    <div id="bulk" class="sq-line" hidden>
+      <b id="selected"></b><button id="all-matches">Select all results</button>
+      {% for key,label in [('now','Send now'),('schedule','Reschedule'),('pause','Pause'),('resume','Resume'),('cancel','Cancel')] %}
+        <button class="btn compact" data-action="{{ key }}">{{ label }}</button>
+      {% endfor %}
+      <button id="export-selected">Export selected</button>
+    </div>
+    <div class="sq-scroll"><table><thead><tr>
+      <th><input id="check-all" aria-label="Select this page" type="checkbox"></th>
+      {% for field in ['Recipient','Subject','Campaign','Type','Step','Sender','SMTP','Schedule','Remaining','Status','Attempts','Actions'] %}<th>{{ field }}</th>{% endfor %}
+    </tr></thead><tbody id="jobs"></tbody></table></div>
+    <footer class="sq-between"><small>Times in {{ zone }} · {% if drip_queue %}The queue shows the next step for each contact. Replies, sender limits and saturation can change its timing.{% else %}Drip shows the next eligible step.{% endif %}</small><div class="sq-line"><button class="btn" id="prev">Previous</button><span id="page"></span><button class="btn" id="next">Next</button></div></footer>
+  </section>
+  {% if not drip_queue %}
+  <section>
+    <header><h2><i data-lucide="server"></i>Queue Monitor</h2><small id="health-time"></small></header>
+    <div id="health" class="grid grid-cols-2 gap-3 mt-4 md:grid-cols-4"></div>
+    <div id="servers" class="grid gap-4 mt-4 md:grid-cols-2"></div>
+    <small>SMTP health uses observed responses over the last hour. Sent means accepted for sending. Only delivery feedback can confirm destination acceptance.</small>
+  </section>
+  <section class="sq-terminal" id="terminal">
+    <header><h2><i data-lucide="terminal"></i>Live logs</h2>
+      <div class="sq-line">
+        <button id="hold">Pause</button><button id="copy">Copy</button><button id="download">Export</button><button id="expand">Full screen</button>
+        <button @click="logsOpen=!logsOpen" x-text="logsOpen?'Collapse':'Expand'"></button>
+      </div>
+    </header>
+    <div x-show="logsOpen">
+      <div class="sq-line mt-3">
+        <input id="search" type="search" placeholder="Search logs" aria-label="Search logs">
+        <select id="level" aria-label="Log level"><option value="">All levels</option>{% for level in levels %}<option>{{ level }}</option>{% endfor %}</select>
+        <button id="log-group" hidden></button>
+        <label><input id="autoscroll" type="checkbox" checked> Auto-scroll</label>
+      </div>
+      <div id="events" role="log"></div>
+    </div>
+  </section>
+  {% endif %}
+  <dialog id="inspect"><button class="btn" onclick="this.parentNode.close()">Close</button><div id="detail"></div></dialog>
+  <dialog id="confirm">
+    <h2 id="question"></h2><p id="affected" aria-live="polite"></p>
+    <label id="new-time">New schedule · {{ zone }}<input id="when" type="datetime-local"></label>
+    <small>Only eligible messages that have not been claimed can change. Sending now keeps all recipient checks and daily limits.</small>
+    <footer class="sq-line"><button class="btn" onclick="this.closest('dialog').close()">Back</button><button id="apply" class="btn primary">Confirm</button></footer>
+  </dialog>
+  <div id="feedback" role="status" hidden></div>
+</div>
+{% endblock %}
+{% block scripts %}
+{% if not drip_queue %}<script src="{{ url_for('static',filename='js/chart.umd.js') }}"></script>{% endif %}
+<script src="{{ url_for('static',filename='js/send-status.js',v='drip-profile-2') }}"></script>
+{% endblock %}

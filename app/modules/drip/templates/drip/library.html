@@ -1,0 +1,78 @@
+{% extends 'layouts/base.html' %}
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/drip.css') }}">
+<section id="drip">
+  <header class="dr-head">
+    <h1>Drip Campaign</h1>
+    <div class="dr-actions">
+      <a class="btn" href="{{ url_for('.queue') }}"><i data-lucide="calendar-clock"></i>Sending queue</a>
+      <a class="btn primary" href="{{ url_for('.editor', new=1) }}"><i data-lucide="plus"></i>New campaign</a>
+    </div>
+  </header>
+  <div class="data-card dr-library">
+    <div class="dr-title">
+      <h2>Sequences <span class="count-badge">{{ page.total }}</span></h2>
+      <form class="dr-actions" method="get">
+        <input type="search" aria-label="Search campaign or list" name="q" maxlength="160" placeholder="Search campaign or list" value="{{ term }}">
+        <button class="btn compact">Search</button>
+        {% if term %}<a href="{{ url_for('.editor') }}">Clear</a>{% endif %}
+      </form>
+    </div>
+    <div class="table-scroll">
+      <table class="dr-table">
+        <thead><tr>
+          <th>Campaign / List</th><th>Status</th><th>Steps</th><th>Enrolled</th><th>Pending</th>
+          <th>Completed</th><th>Sent emails</th><th>Replied</th><th>Failed</th><th>Skipped</th><th>Next send</th><th>Actions</th>
+        </tr></thead>
+        <tbody>
+        {% for item, list_name in page.items %}
+          {% set row = stats.get(item.id, {}) %}
+          {% set link = url_for('.editor', id=item.id) %}
+          <tr>
+            <td><a href="{{ link }}">{{ item.name }}</a><small>{{ list_name }}</small>
+              <small>{{ item.account.address if item.account else 'No sender' }}</small></td>
+            <td><span class="dr-status {{ item.status|lower }}">{{ item.status }}</span></td>
+            <td>{{ item.steps|length }}</td>
+            {% for key in ['total', 'pending', 'Completed', 'sent', 'Replied', 'Failed', 'Skipped'] %}
+            <td data-metric="{{ key }}">{{ row.get(key, 0) }}</td>
+            {% endfor %}
+            <td>
+              {% if item.status == 'Active' and row.get('due') %}
+                <a href="{{ url_for('.queue',sequence=item.id) }}">
+                  {{ 'Due today' if row.due.date() == day else row.due.strftime('%d %b %Y') }}
+                  · {{ row.due.strftime('%H:%M') }}</a>
+              {% elif row.get('Sending') %}In progress{% else %}—{% endif %}
+            </td>
+            <td><div class="dr-actions">
+              {% if item.status != 'Draft' %}<a class="btn compact" href="{{ url_for('.queue',sequence=item.id) }}">Queue</a>{% endif %}
+              <a class="btn compact" href="{{ link }}">{{ 'Edit' if item.status == 'Draft' else 'View' }}</a>
+              {% if item.status in ('Active', 'Paused') %}
+              <button class="btn compact" data-url="{{ url_for('.status', key=item.id) }}"
+                      data-revision="{{ item.revision }}" data-name="{{ item.name }}"
+                      value="{{ 'Paused' if item.status == 'Active' else 'Active' }}">{{ 'Pause' if item.status == 'Active' else 'Resume' }}</button>
+              {% endif %}
+            </div></td>
+          </tr>
+        {% else %}
+          <tr><td colspan="12" class="dr-empty">
+            {% if term %}No campaigns match your search.
+            {% else %}<i data-lucide="workflow"></i><h2>No drip campaigns yet</h2>
+              <p>Create a sequence to schedule follow-up emails for a contact list.</p>
+            {% endif %}
+          </td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <footer class="dr-title">
+      <small>Next send · {{ timezone }} · Daily limits may delay delivery.</small>
+      {% if page.pages > 1 %}<div class="dr-actions">
+        {% if page.has_prev %}<a href="{{ url_for('.editor', q=term, page=page.prev_num) }}">← Previous</a>{% endif %}
+        {{ page.page }} / {{ page.pages }}
+        {% if page.has_next %}<a href="{{ url_for('.editor', q=term, page=page.next_num) }}">Next →</a>{% endif %}
+      </div>{% endif %}
+    </footer>
+  </div>
+</section>
+{% endblock %}
+{% block scripts %}<script defer src="{{ url_for('static',filename='js/drip.js',v='library') }}"></script>{% endblock %}

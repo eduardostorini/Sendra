@@ -10,6 +10,7 @@
     <input type="email" name="email" required maxlength="320" autocomplete="email" placeholder="name@company.com"
            value="{{ editing.email if editing else '' }}">
   </label>
+  {% if not editing %}{% include 'registration_fields.html' %}{% endif %}
   <fieldset>
     <legend>Workspaces</legend>
     <div class="user-memberships">
@@ -23,7 +24,7 @@
     </div>
   </fieldset>
   <div class="user-actions">
-    <small>Choose one or more workspaces. This directory records membership only. Sign-in is unavailable.</small>
+    <small>Choose one or more workspaces. <a href="{{ url_for('register') }}">Registration page</a></small>
     {% if editing %}<a class="btn" href="{{ settings_url('users') }}">Cancel</a>{% endif %}
     <button class="btn primary" type="submit">
       <i data-lucide="{{ 'check' if editing else 'user-plus' }}"></i>{{ 'Save changes' if editing else 'Add user' }}

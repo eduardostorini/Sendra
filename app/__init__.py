@@ -24,11 +24,19 @@ def create_app(config_object=Config):
     app.register_blueprint(companies_bp)
     from .modules.segments.routes import segments_bp
     app.register_blueprint(segments_bp)
+    from .modules.segments.tools import tools
+    app.add_url_rule("/s/settings/tools", view_func=tools, methods=["GET", "POST"])
     from .modules.deals.routes import deals_bp
     app.register_blueprint(deals_bp)
     from .modules.emails.routes import emails_bp
     app.register_blueprint(emails_bp)
+    from .modules.emails.groups import groups_bp
+    app.register_blueprint(groups_bp)
     app.register_blueprint(emails_bp, name="campaigns", url_prefix="/s/campaigns")
+    from .modules.emails.metrics import events
+    app.register_blueprint(events)
+    from .modules.emails.tracking import tracking
+    app.register_blueprint(tracking)
     from .modules.points.routes import points_bp
     app.register_blueprint(points_bp)
     from .modules.forms.routes import forms_bp
@@ -43,8 +51,18 @@ def create_app(config_object=Config):
     app.register_blueprint(automations_bp)
     from .modules.drip.routes import drip_bp
     app.register_blueprint(drip_bp)
+    from .modules.deliverability.routes import bp as deliverability_bp
+    app.register_blueprint(deliverability_bp)
     from .dashboard import dashboard
     app.add_url_rule("/s/dashboard", view_func=dashboard)
+    from .send_status import status_bp
+    app.register_blueprint(status_bp)
+    from .saturation_views import saturation
+    app.register_blueprint(saturation)
+    from .prospecting import bp as prospecting_bp
+    app.register_blueprint(prospecting_bp)
+    from .reports import reports
+    app.add_url_rule("/s/reports", view_func=reports)
     from .notifications import notifications
     app.add_url_rule("/s/notifications", view_func=notifications)
 
@@ -63,7 +81,10 @@ def create_app(config_object=Config):
     from .settings import GROUPS, PAGES, browser_time, browser_timezone, campaign_timezones, details, page_url
     app.add_template_filter(browser_time)
     app.jinja_env.globals["browser_timezone"] = browser_timezone
-    from .users import save_user, user_directory
+    from .users import AccountUser, login, logout, register, save_user, user_directory
+    app.add_url_rule("/login", view_func=login, methods=["GET", "POST"])
+    app.add_url_rule("/logout", view_func=logout, methods=["POST"])
+    app.add_url_rule("/register", view_func=register, methods=["GET", "POST"])
     from .modules.contacts.custom_fields import create_custom_field, field_directory
     app.add_url_rule("/s/settings/custom-fields", view_func=create_custom_field, methods=["POST"])
     app.add_url_rule("/s/settings/users", view_func=save_user, methods=["POST"])
@@ -79,12 +100,18 @@ def create_app(config_object=Config):
 
     @app.before_request
     def load_workspace():
-        if request.endpoint == "static":
+        if request.endpoint in ("static", "health", "login", "logout"):
             return
-        if request.blueprint in ("public_forms", "website_collector"):
+        if request.blueprint in ("public_forms", "website_collector", "campaign_events"):
             # The opaque publication token determines the workspace, not a browser session.
             g.workspace_models = workspace_models
             return
+        if request.endpoint not in ("register", "points.receive_event", None):
+            user_id = session.get("user_id")
+            g.user = db.session.get(AccountUser, user_id) if user_id else None
+            if not g.user and not (app.testing and app.config.get("LOGIN_DISABLED")):
+                session.clear()
+                return redirect(url_for("login"), code=303)
         selected = session.get("workspace_id", "default")
         if selected != "default" and db.session.get(Workspace, selected) is None:
             session.pop("workspace_id", None)
@@ -94,6 +121,12 @@ def create_app(config_object=Config):
             db.session.commit()
         g.workspace_models = workspace_models
         g.workspace_id = selected
+
+    @app.after_request
+    def private_pages(response):
+        if request.path.startswith("/s/") or request.endpoint in ("login", "register", "logout"):
+            response.headers["Cache-Control"] = "no-store"
+        return response
 
     @app.post("/s/settings/workspaces/switch")
     def switch_workspace():
@@ -139,6 +172,8 @@ def create_app(config_object=Config):
 
     @app.get("/s/settings/<section>", strict_slashes=False)
     def settings(section):
+        if section == "sending-domains":
+            return redirect(url_for("deliverability.view", page="domains"), code=303)
         if section not in PAGES:
             return render_template("errors/404.html"), 404
         if section == "email-validation":
@@ -241,35 +276,8 @@ def create_app(config_object=Config):
     from .modules.contacts.blacklist import import_blacklist
     app.add_url_rule("/s/settings/blacklist/import", view_func=import_blacklist, methods=["POST"])
 
-    @app.post("/s/settings/email-accounts")
-    def add_email_account():
-        from sqlalchemy.exc import IntegrityError
-        from .modules.contacts.validators import normalize_email
-        from .modules.drip.models import SendingAccount
-        from .modules.emails.message import clean_text
-
-        try:
-            sender = clean_text(request.form.get("sender"), 180)
-            address = normalize_email(clean_text(request.form.get("address"), 320))
-            if not sender:
-                raise ValueError("Enter a sender name.")
-            limit = request.form.get("daily_limit", type=int)
-            if limit is None or not 1 <= limit <= 100000:
-                raise ValueError("Set a daily limit between 1 and 100,000.")
-            current = SendingAccount.query.filter_by(is_default=True).with_for_update().first()
-            preferred = current is None or request.form.get("default") == "yes"
-            if preferred and current:
-                current.is_default = False
-                db.session.flush()
-            db.session.add(SendingAccount(sender=sender, address=address, daily_limit=limit, is_default=preferred))
-            db.session.commit()
-            flash("Email account added.", "success")
-        except ValueError as error:
-            flash(str(error), "error")
-        except IntegrityError:
-            db.session.rollback()
-            flash("Address already registered or default changed. Check the account list.", "error")
-        return redirect(page_url("email-accounts"))
+    from .modules.emails.accounts import accounts
+    app.register_blueprint(accounts)
 
     @app.post("/s/settings/email-accounts/<int:key>/default")
     def default_email_account(key):
@@ -322,4 +330,3 @@ def create_app(config_object=Config):
         workspace = next((row for row in workspaces if row.id == g.get("workspace_id", "default")), None)
         return {"nav_modules": MODULES, "current_workspace": workspace, "workspaces": workspaces}
     return app
-

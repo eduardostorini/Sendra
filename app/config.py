@@ -15,9 +15,11 @@ class Config:
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
     CELERY = {
+        "imports": ("app.modules.deliverability.tasks", "app.modules.emails.delivery"),
         "broker_url": REDIS_URL,
         "result_backend": REDIS_URL,
         "task_routes": {
+            "app.prospecting.tasks.*": {"queue": "imports"},
             "app.modules.automations.tasks.*": {"queue": "automations"},
             "app.modules.segments.tasks.refresh_segments": {"queue": "segments"},
             "app.modules.segments.tasks.build_segment": {"queue": "segments"},
@@ -28,6 +30,22 @@ class Config:
             "app.modules.contacts.tasks.schedule_email_validation": {"queue": "validation"},
         },
         "beat_schedule": {
+            "prospeo-due": {"task": "app.prospecting.tasks.tick", "schedule": 60.0,
+                            "options": {"queue":"imports", "expires":55}},
+            "saturation-refresh": {"task":"app.saturation.refresh", "schedule":300.0, "options":{"expires":270}},
+            "queue-worker-snapshot": {
+                "task": "app.queue_data.worker_snapshot", "schedule": 25.0, "options": {"expires": 20}
+            },
+            "send-scheduled-campaigns": {
+                "task": "app.modules.emails.delivery.dispatch_scheduled",
+                "schedule": 60.0,
+                "options": {"expires": 55},
+            },
+            "deliverability-watch": {
+                "task": "app.modules.deliverability.tasks.schedule",
+                "schedule": 300.0,
+                "options": {"expires": 290},
+            },
             "check-automations": {
                 "task": "app.modules.automations.tasks.check_automations",
                 "schedule": crontab(minute="*/15"),
@@ -59,6 +77,8 @@ class Config:
     POINTS_WEBHOOK_URL = os.getenv("POINTS_WEBHOOK_URL", "")
     POINTS_WEBHOOK_TOKEN = os.getenv("POINTS_WEBHOOK_TOKEN", "")
     SMTP_HOST = os.getenv("SMTP_HOST", "")
+    CAMPAIGN_PUBLIC_URL = os.getenv("CAMPAIGN_PUBLIC_URL", "").rstrip("/")
+    CAMPAIGN_EVENT_TOKEN = os.getenv("CAMPAIGN_EVENT_TOKEN", "")
     WEBSITE_TRUST_GEO_HEADERS = os.getenv("WEBSITE_TRUST_GEO_HEADERS") == "1"
     SMTP_PORT = os.getenv("SMTP_PORT", "587")
     SMTP_SECURITY = os.getenv("SMTP_SECURITY", "starttls")
@@ -67,7 +87,7 @@ class Config:
 
 
 class TestConfig(Config):
+    LOGIN_DISABLED = True
     TESTING = True
     WTF_CSRF_ENABLED = False
     SQLALCHEMY_DATABASE_URI = "sqlite:///:memory:"
-

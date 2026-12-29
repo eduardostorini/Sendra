@@ -1,7 +1,8 @@
 import hashlib
 import re
 import uuid
-from datetime import timedelta
+from collections import Counter
+from datetime import timedelta, timezone
 from urllib.parse import urlsplit
 
 from flask import Blueprint, abort, current_app, g, render_template, request
@@ -130,24 +131,59 @@ def collect(token):
     return "", 204
 
 
+PERIODS = {"24h": timedelta(days=1), "7d": timedelta(days=7), "30d": timedelta(days=30)}
+
+
+def selected_period():
+    period = request.args.get("period", "24h")
+    return period if period in PERIODS else "24h"
+
+
+def overview(period, now):
+    start = now - PERIODS[period]
+    scope = (PageView.workspace_id == workspace_key(), PageView.created_at >= start, PageView.created_at < now)
+    totals = db.session.execute(select(
+        func.count(func.distinct(PageView.visitor_id)),
+        func.count(func.distinct(Contact.id))
+    ).select_from(PageView).outerjoin(Contact, db.and_(
+        Contact.id == PageView.contact_id, Contact.workspace_id == PageView.workspace_id,
+        Contact.deleted_at.is_(None))).where(*scope)).one()
+    interval = timedelta(hours=1) if period == "24h" else timedelta(days=1)
+    buckets = [0] * (PERIODS[period] // interval)
+    locations, sources, devices, pages = Counter(), Counter(), Counter(), Counter()
+    fields = ("city", "region", "country", "timezone", "source", "referrer", "device")
+    query = select(PageView.created_at, PageView.url, *(PageView.details[key].as_string() for key in fields))
+    for created, url, city, region, country, zone, source, referrer, device in db.session.execute(
+            query.where(*scope).execution_options(yield_per=1000)):
+        if created.tzinfo is None:
+            created = created.replace(tzinfo=timezone.utc)
+        buckets[(created - start) // interval] += 1
+        location = ", ".join(filter(None, (city, region, country)))
+        if not location and zone:
+            location = "Time zone · " + zone.replace("_", " ")
+        locations[location or "Unknown"] += 1
+        sources[source or urlsplit(referrer or "").hostname or "Direct or unavailable"] += 1
+        devices[device or "Unknown"] += 1
+        pages[url.split("://", 1)[-1]] += 1
+    series = [(start + index * interval, count) for index, count in enumerate(buckets)]
+    peak = max(buckets)
+    return dict(totals=(sum(buckets), *totals), series=series, peak=peak, peak_index=buckets.index(peak),
+                interval=interval, period=period,
+                rankings=[("Locations", locations), ("Traffic sources", sources),
+                          ("Top pages", pages), ("Devices", devices)])
+
+
 def activity():
     now = utcnow()
     workspace = PageView.workspace_id == workspace_key()
-    recent = PageView.created_at >= now - timedelta(hours=24)
     live = db.and_(PageView.visible.is_(True), PageView.last_seen >= now - timedelta(seconds=45))
-    totals = db.session.execute(select(
-        func.count(PageView.id).filter(recent), func.count(func.distinct(PageView.visitor_id)).filter(recent),
-        func.count(func.distinct(PageView.visitor_id)).filter(live),
-        func.count(func.distinct(Contact.id)).filter(recent)
-    ).select_from(PageView).outerjoin(Contact, db.and_(
-        Contact.id == PageView.contact_id, Contact.workspace_id == PageView.workspace_id,
-        Contact.deleted_at.is_(None))).where(workspace, db.or_(recent, live))).one()
+    online_count = db.session.scalar(select(func.count(func.distinct(PageView.visitor_id))).where(workspace, live))
     views = db.session.execute(select(
         PageView, live.label("online"), Contact.id, Contact.first_name, Contact.last_name, Contact.email
     ).outerjoin(Contact, db.and_(Contact.id == PageView.contact_id, Contact.workspace_id == PageView.workspace_id,
                                  Contact.deleted_at.is_(None))).where(workspace)
         .order_by(live.desc(), PageView.created_at.desc()).limit(60)).all()
-    return dict(views=views, totals=totals, now=now)
+    return dict(views=views, online_count=online_count, now=now)
 
 
 @website_bp.get("/s/website-monitor")
@@ -157,8 +193,14 @@ def monitor():
         insert_once(Website, workspace_id=workspace_key(), token=str(uuid.uuid4()))
         db.session.commit()
         site = db.session.get(Website, workspace_key())
+    feed = activity()
     return render_template("website/monitor.html", title="Website Monitor", active="website-monitor",
-                           site=site, **activity())
+                           site=site, **feed, **overview(selected_period(), feed["now"]))
+
+
+@website_bp.get("/s/website-monitor/overview")
+def charts():
+    return render_template("website/overview.html", **overview(selected_period(), utcnow()))
 
 
 @website_bp.get("/s/website-monitor/live")

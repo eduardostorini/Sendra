@@ -19,3 +19,11 @@
 .workspace-options button[aria-current]::before {content:"✓ ";margin-right:6px}
 .workspace-options a {margin-top:5px;color:var(--muted)}
 .workspace-options form {border-bottom:1px solid var(--border);padding-bottom:5px}
+ .sidebar-footer .user-profile {display:flex;align-items:center;gap:9px;min-width:0;flex:1}
+ .user-profile .nav-label {min-width:0}
+ .user-profile :is(b,small) {overflow:hidden;text-overflow:ellipsis}
+ .sidebar-footer .sign-out {display:flex;align-items:center;justify-content:center;gap:5px;min-width:34px;min-height:36px;padding:6px;background:transparent;border:0;border-radius:8px;color:var(--muted);font-size:12px;font-weight:600}
+ .sidebar-footer .sign-out svg {width:16px;height:16px}
+ .sidebar-footer .sign-out:hover,.sidebar-footer .sign-out:focus-visible {background:var(--soft);color:var(--orange)}
+ .sidebar-collapsed .sidebar-footer .user-card {flex-direction:column;gap:5px}
+ .sidebar-collapsed .sidebar-footer .user-profile {flex:none}

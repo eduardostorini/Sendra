@@ -104,6 +104,9 @@
             if (!senderAccount.value) return;
             name.value = senderAccount.selectedOptions[0].dataset.sender;
             address.value = senderAccount.value;
+            const reply = $('#email-reply_to');
+            reply.value = senderAccount.selectedOptions[0].dataset.reply || '';
+            message.reply_to = reply.value;
             Object.assign(message, {from_name:name.value, from_address:address.value});
             changed();
         };
@@ -583,6 +586,8 @@
     if ($('#send-list')) {
         const modal = $('#campaign-send');
         const list = $('#campaign-list');
+        const group = $('#send-group');
+        const schedule = $('#send-at');
         const confirm = $('#confirm-send');
         const count = $('#campaign-count');
         const problem = $('#campaign-problem');
@@ -593,6 +598,9 @@
         function listRequest() {
             const body = new FormData();
             body.set('segment',list.value);
+            body.set('pressure_plan',document.querySelector('#mail-impact select')?.value||'auto');
+            body.set('send_group',group.value);
+            if (schedule.value) body.set('schedule',schedule.value);
             body.set('revision',message.revision);
             if (confirmation) body.set('confirmation',confirmation);
             return send(root.dataset.save.replace(/\/save$/, '/send-list'),body);
@@ -607,7 +615,7 @@
             modal.showModal();
             list.onchange();
         };
-        list.onchange = async () => {
+        schedule.oninput = group.onchange = list.onchange = async () => {
             const id = ++requestId;
             confirmation = '';
             confirm.disabled = true;
@@ -620,9 +628,11 @@
                 const data = await listRequest();
                 if (id !== requestId) return;
                 count.textContent = data.count + ' eligible contacts · Already queued or sent contacts excluded.';
+                if (group.value) count.textContent += ' Send Group: ' + data.group_skipped + ' duplicates excluded.';
                 if (message.bcc) count.textContent += ' Bcc on every email: ' + message.bcc;
                 if (message.include_unsubscribed) count.textContent += ' Unsubscribed contacts included.';
                 problem.textContent = data.problem;
+                window.sendraImpact(document.querySelector('#mail-impact'),data.impact,()=>list.onchange());
                 confirmation = data.confirmation;
                 confirm.disabled = !!data.problem || !data.count;
                 confirm.textContent = 'Send to ' + data.count;
@@ -642,17 +652,21 @@
                 return;
             }
             sending = true;
-            confirm.disabled = list.disabled = $('#cancel-send').disabled = true;
+            confirm.disabled = schedule.disabled = group.disabled = list.disabled = $('#cancel-send').disabled = true;
             try {
                 const result = await listRequest();
-                state.textContent = result.queued + ' queued';
-                modal.close();
+                const progress = new URL(root.dataset.save, location.origin);
+                progress.pathname = progress.pathname.replace(/\/save$/, '/progress');
+                progress.searchParams.set('batch', result.batch);
+                location.assign(progress);
             } catch (err) {
                 problem.textContent = err.message;
                 count.textContent = '';
                 list.value = '';
             } finally {
                 sending = false;
+                schedule.disabled = false;
+                group.disabled = group.hasAttribute('data-locked');
                 list.disabled = $('#cancel-send').disabled = false;
                 confirmation = '';
             }

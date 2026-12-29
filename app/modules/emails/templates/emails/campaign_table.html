@@ -1,0 +1,61 @@
+<div class="mail-scroll">
+  <table class="campaign-table">
+    <thead>
+      <tr>
+        <th>Campaign</th><th>Status</th><th>Contacts</th><th>Sent</th><th>Pending</th>
+        <th>Open rate</th><th>Click rate</th><th>Reply rate</th><th>Bounce rate</th><th>Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for draft in page.items %}
+      {% set stats = metrics[draft.id] %}
+      {% set editor = url_for('.editor', key=draft.id) %}
+      <tr>
+        <td><a href="{{ editor }}">{{ draft.internal_name }}</a><small>{{ draft.subject or 'No subject' }}</small>
+          {% if draft.send_group %}<small>Send Group · {{ draft.send_group.name }}</small>{% endif %}</td>
+        <td><span class="campaign-status {{ stats.status|lower }}">{{ stats.status }}</span>
+          {% if stats.Failed %}<small>{{ stats.Failed }} failed</small>{% endif %}
+          {% if stats.Cancelled %}<small>{{ stats.Cancelled }} cancelled</small>{% endif %}
+        </td>
+        <td>{{ stats['total'] }}</td><td>{{ stats.Sent }}</td><td>{{ stats.pending }}</td>
+        {% for event in ['opened', 'clicked', 'replied', 'bounced'] %}
+        <td title="{{ stats.get(event + '_count', 'No tracking data') }}">{{ stats.get(event, '—') }}</td>
+        {% endfor %}
+        <td><div class="mail-actions">
+          {% if stats.total %}<a class="btn compact" href="{{ url_for('.progress',key=draft.id) }}">Progress</a>{% endif %}
+          {% if not draft.cancelled %}
+            <a class="btn compact" href="{{ editor }}">{{ 'View' if stats.pending and not stats.Paused else 'Edit' }}</a>
+            <form method="post" onsubmit="return event.submitter.value !== 'cancel' || confirm('Cancel this campaign permanently? Queued deliveries will stop. Messages already in transit may arrive.')">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="revision" value="{{ draft.revision }}">
+              <input type="hidden" name="q" value="{{ term }}">
+              <input type="hidden" name="page" value="{{ page.page }}">
+              {% for action in ['pause', 'resume', 'cancel'] %}
+                {% if (action == 'pause' and stats.Queued) or (action == 'resume' and stats.Paused) or (action == 'cancel' and (stats.pending or not stats.Sent)) %}
+                  <button class="btn compact {{ action }}" value="{{ action }}" formaction="{{ url_for('.control', key=draft.id, action=action) }}">{{ action|title }}</button>
+                {% endif %}
+              {% endfor %}
+            </form>
+          {% endif %}
+          <details>
+            <summary aria-label="More actions for {{ draft.internal_name }}" class="btn compact">•••</summary>
+            {% for action in ['duplicate','delete'] %}
+              {% if action == 'duplicate' or (not stats['total'] and not draft.cancelled) %}
+              <form method="post" action="{{ url_for('.'+action,key=draft.id) }}"
+                    {% if action == 'delete' %}onsubmit="return confirm('Delete this campaign draft and its attachments?')"{% endif %}>
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="revision" value="{{ draft.revision }}">
+                <button class="btn compact {{ action }}">{{ action|title }}</button>
+              </form>
+              {% endif %}
+            {% endfor %}
+          </details>
+        </div></td>
+      </tr>
+      {% else %}
+      <tr><td colspan="10" class="mail-empty">{{ 'No matching campaigns' if term else 'No campaigns yet' }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+<p class="campaign-note">Rates count unique recipients per tracked send. Hover over a rate for counts. A dash means no tracking data.</p>

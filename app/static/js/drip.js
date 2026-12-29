@@ -1,9 +1,35 @@
+async function dripPost(url, payload) {
+    const response = await fetch(url, {
+        method:'POST',
+        headers:{'Content-Type':'application/json','X-CSRFToken':document.querySelector('meta[name=csrf-token]').content},
+        body:JSON.stringify(payload)
+    });
+    const result = await response.json().catch(()=>({}));
+    if (!response.ok) throw new Error(result.error || 'Reload the page and try again.');
+    return result;
+}
+
+document.querySelector('.dr-table')?.addEventListener('click', async event => {
+    const button = event.target.closest('button[data-url]');
+    if (!button || button.disabled) return;
+    const message = button.value === 'Paused' ? 'Messages in progress may finish.' : 'Pending emails will resume automatically.';
+    if (!confirm(button.textContent+' “'+button.dataset.name+'”? '+message)) return;
+    button.disabled = true;
+    try {
+        await dripPost(button.dataset.url, {revision:Number(button.dataset.revision), status:button.value});
+        location.reload();
+    } catch (error) {
+        button.disabled = false;
+        alert(error.message);
+    }
+});
+
 function dripEditor() {
     const data = JSON.parse(document.querySelector('#drip-data').textContent);
     const endpoint = document.querySelector('#drip').dataset.url.replace(/\/$/, '');
     let nextKey = 0;
     const email = day => ({day, subject:'', body:'', key:++nextKey});
-    const create = () => ({name:'', list_id:'', account_id:data.accounts[0]?.id ?? '', steps:[email(1)], status:'Draft'});
+    const create = () => ({name:'', list_id:new URLSearchParams(location.search).get('prospect_list')||'', account_id:data.accounts[0]?.id ?? '', steps:[email(1)], status:'Draft'});
     return {
         ...data, item:create(), current:0, preview:false, busy:false,
         target:'body', dirty:false, notice:'',
@@ -37,7 +63,7 @@ function dripEditor() {
             this.preview = this.dirty = false;
             this.notice = '';
             this.target = 'body';
-            history.replaceState(null,'',endpoint+(entry?'?id='+entry.id:''));
+            history.replaceState(null,'',endpoint+(entry?'?id='+entry.id:'?new=1'));
             this.icons();
         },
         openItem(select) {
@@ -81,16 +107,7 @@ function dripEditor() {
                 return name ? this.sample[name] || fallback || '' : token;
             });
         },
-        async post(path, payload) {
-            const response = await fetch(endpoint+path,{
-                method:'POST',
-                headers:{'Content-Type':'application/json','X-CSRFToken':document.querySelector('meta[name=csrf-token]').content},
-                body:JSON.stringify(payload)
-            });
-            const result = await response.json().catch(()=>({}));
-            if (!response.ok) throw new Error(result.error || 'Reload the page and try again.');
-            return result;
-        },
+        post(path, payload) { return dripPost(endpoint + path, payload); },
         async save() {
             if (!this.editable || this.busy) return false;
             const invalid = this.item.steps.findIndex((step,i) => (i === 0 && !step.subject.trim()) || !step.body.trim()
@@ -122,9 +139,36 @@ function dripEditor() {
         },
         async review() {
             if (this.editable && (!this.item.id || this.dirty) && !await this.save()) return;
-            if (!this.smtp && this.item.status!=='Active') {
-                this.notice = 'Draft saved. Configure SMTP_HOST before activating the sequence.';
+            if (!this.account.smtp && !this.smtp && this.item.status!=='Active') {
+                this.notice = 'Draft saved. Configure Postal API, Resend API, SendGrid API or SMTP_HOST before activating the sequence.';
                 return;
+            }
+            if(this.item.status==='Draft'){
+                const start=document.getElementById('drip-start');
+                const impact=document.getElementById('drip-impact');
+                if(start.dataset.sequence!==String(this.item.id)){
+                    start.value='';
+                    start.dataset.sequence=this.item.id;
+                    impact.replaceChildren();
+                }
+                let generation=0;
+                const inspect = async () => {
+                    const id=++generation;
+                    const box=document.getElementById('drip-impact');
+                    const confirm=this.$refs.confirm.querySelector('.btn.primary');
+                    confirm.disabled=true;
+                    const data=await this.post('/'+this.item.id+'/status',{
+                        revision:this.item.revision,status:'Active',preview:true,
+                        start_at:start.value?new Date(start.value).toISOString():null,
+                        pressure_plan:box.querySelector('select')?.value||'auto'
+                    });
+                    if(id!==generation)return;
+                    window.sendraImpact(box,data.impact,inspect);
+                    confirm.disabled=false;
+                };
+                start.oninput=()=>{this.$refs.confirm.querySelector('.btn.primary').disabled=true;};
+                start.onchange=()=>inspect().catch(error=>{impact.textContent=error.message;});
+                try{await inspect();}catch(err){this.notice=err.message;return;}
             }
             this.$refs.confirm.showModal();
         },
@@ -132,10 +176,18 @@ function dripEditor() {
             if (this.busy) return;
             this.busy = true;
             try {
-                await this.post('/'+this.item.id+'/status',{
+                const updated = await this.post('/'+this.item.id+'/status',{
+                    start_at:this.item.status==='Draft'&&document.getElementById('drip-start').value
+                        ?new Date(document.getElementById('drip-start').value).toISOString():null,
+                    pressure_plan:document.querySelector('#drip-impact select')?.value||'auto',
                     revision:this.item.revision, status:this.item.status==='Active'?'Paused':'Active'
                 });
-                location.assign(endpoint+'?id='+this.item.id);
+                if (updated.status === 'Active') {
+                    location.replace(document.getElementById('drip-start')?.value
+                        ? endpoint+'/queue?sequence='+this.item.id : endpoint);
+                } else {
+                    location.assign(endpoint+'?id='+this.item.id);
+                }
             } catch (error) {
                 this.notice = error.message;
                 this.$refs.confirm.close();

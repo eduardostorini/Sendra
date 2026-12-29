@@ -1,0 +1,16 @@
+<article class="sq-detail">
+  <h3>{{ row.name }} · {{ row.state }}</h3>
+  <p>{{ row.email }} · {{ row.sender }} · {{ row.server }}</p>
+  <p>{{ row.subject }}</p>
+  <p>Scheduled: {{ (row.scheduled or '—') }} · Attempts: {{ row.attempts }}</p>
+  <p>SMTP: {{ row.state }} · Provider feedback: {{ row.receipt or 'No confirmation' }}</p><code>{{ row.key }}</code>
+  {% if row.reason %}<p>{{ row.reason }}</p>{% endif %}
+  <p><a href="{{ url_for('contacts.detail',contact_id=row.person) }}">View contact ↗</a> · <a href="{{ row.url }}">View campaign ↗</a></p>
+  {% if preview is not none %}
+    <iframe title="Email preview" sandbox="" referrerpolicy="no-referrer" srcdoc="{{ preview|forceescape }}"></iframe>
+  {% else %}
+    <h4>History</h4>
+    {% for event in events %}<p>{{ (event.stamp|browser_time).strftime('%d %b %H:%M:%S') }} · {{ event.level }} · {{ event.message }}</p>
+    {% else %}<p>No recorded events.</p>{% endfor %}
+  {% endif %}
+</article>

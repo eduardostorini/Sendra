@@ -45,6 +45,7 @@ GROUPS = {
     "Data Management": [
         ("custom-fields", "Custom Fields", "list-plus"),
         ("data-management", "Data Management", "database"),
+        ("tools", "Ferramentas", "wrench"),
     ],
     "Automation": [
         ("background-jobs", "Background Jobs", "activity"),
@@ -52,14 +53,12 @@ GROUPS = {
     "Email": [
         ("blacklist", "Global Blacklist", "ban"),
         ("email-accounts", "Email Accounts", "mail"),
-        ("smtp-settings", "SMTP Settings", "send"),
-        ("sending-domains", "Sending Domains", "globe-2"),
+        ("tracking", "Tracking", "link-2"),
+        ("deliverability", "Entregabilidade", "shield-check"),
         ("email-validation", "Email Validation", "mail-check"),
     ],
-    "Integrations": [
-        ("integrations", "Integrations", "blocks"),
-        ("api-keys", "API Keys", "key-round"),
-        ("webhooks", "Webhooks", "webhook"),
+    "Integrações": [
+        ("prospeo", "Prospeo", "scan-search"),
     ],
     "Security": [
         ("audit-logs", "Audit Logs", "file-search"),
@@ -67,6 +66,7 @@ GROUPS = {
 }
 PAGES = {key: (group, label, icon) for group, pages in GROUPS.items() for key, label, icon in pages}
 PAGES.update({
+    "smtp-settings": ("Email", "SMTP Settings", "send"),
     "cron-jobs": ("Automation", "Cron Jobs", "clock-3"),
     "queues": ("Automation", "Queues", "list-ordered"),
     "system-information": ("System", "System Information", "info"),
@@ -92,6 +92,12 @@ def company_sync_status():
 
 
 def page_url(key):
+    if key=="prospeo":
+        return url_for("prospecting.settings")
+    if key == "tracking":
+        return url_for("tracking.index")
+    if key == "deliverability":
+        return url_for("deliverability.view")
     if key == "email-validation":
         return url_for("validation_monitor.dashboard")
     return url_for("settings", section=key)
@@ -127,11 +133,9 @@ def workspace_totals():
 def details(section):
     config = current_app.config
     contacts = Contact.query.filter_by(workspace_id=workspace_key(), deleted_at=None)
-    smtp = configured(config.get("SMTP_HOST"))
-    webhook = configured(config.get("POINTS_WEBHOOK_URL"))
-    event_key = configured(config.get("POINTS_EVENT_TOKEN"))
     upload = f"{config['MAX_CONTENT_LENGTH'] // (1024 * 1024)} MB"
     if section == "platform-settings":
+        smtp = configured(config.get("SMTP_HOST"))
         return "Platform defaults", [("Application", "Sendra"),
                                      ("Upload limit", upload), ("Email delivery", smtp)]
     if section == "appearance":
@@ -157,20 +161,6 @@ def details(section):
         return "Outgoing mail", [("SMTP host", config["SMTP_HOST"] or "Not configured"),
             ("Port", config["SMTP_PORT"]), ("Transport", config["SMTP_SECURITY"].upper()),
             ("Username", configured(config["SMTP_USERNAME"])), ("Password", configured(config["SMTP_PASSWORD"]))]
-    if section == "sending-domains":
-        addresses = db.session.query(EmailDraft.from_address).filter_by(workspace_id=workspace_key()).distinct()
-        domains = {address.rsplit("@",1)[1].lower() for address, in addresses if "@" in address}
-        for account in SendingAccount.available():
-            domains.add(account.address.rsplit("@",1)[-1])
-        return "Domains used by senders", [(domain,"From address") for domain in sorted(domains)]
-    if section == "integrations":
-        return "Connected services", [("SMTP", smtp), ("Points events", event_key), ("Points webhook", webhook)]
-    if section == "api-keys":
-        return "Integration credentials", [("Points event token", event_key),
-                                             ("Webhook token", configured(config["POINTS_WEBHOOK_TOKEN"]))]
-    if section == "webhooks":
-        return "Points integration", [("Incoming events", "POST /s/points/events"),
-                                       ("Bearer token", event_key), ("Outbound webhook", webhook)]
     if section == "cron-jobs":
         return "Drip campaign schedule", [("Check due messages", "Every minute"),
             ("Active sequences", Sequence.query.filter_by(status="Active").count()), ("Time zone", DripSettings.timezone_name())]

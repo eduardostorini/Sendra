@@ -2,6 +2,8 @@ import csv
 import io
 import json
 import re
+from functools import lru_cache
+from time import monotonic
 from collections import Counter
 from pathlib import Path
 from itertools import islice
@@ -86,6 +88,26 @@ def preview(raw, extension, header):
                 samples=[[str(value or "")[:100] for value in row[:len(columns)]] for row in samples])
 
 
+# For common ASCII mailboxes validate the domain once, including IDNA and
+# reserved names. Delegate uncommon syntax and all Unicode to the full parser.
+SIMPLE_LOCAL = re.compile(r"[a-z0-9]+(?:[._+-][a-z0-9]+)*")
+SIMPLE_DOMAIN = re.compile(r"[a-z0-9.-]+")
+
+
+@lru_cache(maxsize=8192)
+def normalized_domain(domain):
+    return normalize_email("a@" + domain).rsplit("@", 1)[1]
+
+
+def import_email(value):
+    address = (value or "").strip().lower()
+    local, _, domain = address.partition("@")
+    if (len(address) <= 254 and len(local) <= 64 and SIMPLE_LOCAL.fullmatch(local)
+            and SIMPLE_DOMAIN.fullmatch(domain) and normalized_domain(domain) == domain):
+        return address
+    return normalize_email(address)
+
+
 def prepare_row(row, custom=()):
     if not isinstance(row, dict) or None in row:
         raise ValueError("Invalid row.")
@@ -124,14 +146,14 @@ def prepare_row(row, custom=()):
         data["first_name"] = first
         if last:
             data.setdefault("last_name", last)
-    data["email"] = normalize_email(data.get("email"))
+    data["email"] = import_email(data.get("email"))
     data["first_name"] = data.get("first_name") or ""
     if len(data["first_name"]) > 120 or len(data.get("last_name", "")) > 120:
         raise ValueError("Name too long.")
     return data
 
 
-def apply_contact_type(record, emails, contact_type):
+def apply_contact_type(record, emails, contact_type, insert):
     # A duplicate row may suppress delivery, but must never reactivate a contact.
     if contact_type not in {"bounced", "blocked", "unsubscribed"}:
         return
@@ -144,7 +166,9 @@ def apply_contact_type(record, emails, contact_type):
     elif contact_type == "blocked":
         query = query.where(Contact.subscription_status.in_(["Subscribed", "Unknown"])).values(subscription_status="Blocked")
     else:
-        query = query.where(Contact.subscription_status.in_(["Subscribed", "Unknown"])).values(subscription_status="Unsubscribed")
+        query = query.where(Contact.subscription_status.in_(["Subscribed", "Unknown"])).values(
+            subscription_status="Unsubscribed", lifecycle_status="Inactive"
+        )
     changed = db.session.scalars(query.returning(Contact.id)).all()
     if changed:
         db.session.execute(db.insert(ContactActivity), [
@@ -154,8 +178,52 @@ def apply_contact_type(record, emails, contact_type):
         ])
         record.updated += len(changed)
     if contact_type == "bounced":
-        for email in emails:
-            GlobalSuppression.add_email(email, "Bounce import")
+        db.session.execute(insert(GlobalSuppression).on_conflict_do_nothing(index_elements=["value"]),
+                           [dict(kind="email", value=email, reason="Bounce import") for email in emails])
+
+
+def blocked_keys(batch):
+    # prepare_row has already normalized the address. Match exact keys like
+    # GlobalSuppression.matches, fetching only the relevant entries.
+    keys = {row["email"] for row in batch}
+    keys.update(email.rsplit("@", 1)[1] for email in list(keys))
+    column = GlobalSuppression.value
+    if db.engine.dialect.name == "postgresql":
+        values = db.bindparam("keys", list(keys), type_=db.ARRAY(db.Text))
+        return set(db.session.scalars(db.select(column).where(column == db.any_(values))))
+    return set(db.session.scalars(db.select(column).where(column.in_(keys))))
+
+
+def copy_contacts(batch, statement):
+    """COPY into an unindexed, transaction-local buffer, keeping ON CONFLICT on contacts."""
+    from psycopg import sql
+
+    connection = db.session.connection()
+    table = Contact.__table__
+    # Only mapped column names enter SQL. Input values go through psycopg COPY.
+    keys = {key for row in batch for key in row}
+    columns = [column for column in table.columns if column.name in keys]
+    names = [column.name for column in columns]
+    defaults = {column.name: column.default.arg for column in columns
+                if column.default is not None and column.default.is_scalar}
+    with connection.connection.driver_connection.cursor() as cursor:
+        cursor.execute("CREATE TEMP TABLE IF NOT EXISTS sendra_rows ON COMMIT DROP AS SELECT * FROM contacts WITH NO DATA")
+        cursor.execute("TRUNCATE pg_temp.sendra_rows")
+        command = sql.SQL("COPY pg_temp.sendra_rows ({}) FROM STDIN").format(
+            sql.SQL(", ").join(map(sql.Identifier, names)))
+        with cursor.copy(command) as copy:
+            for row in batch:
+                copy.write_row([row.get(key, defaults.get(key)) for key in names])
+
+    # SQLAlchemy's from_select invokes Python defaults once per statement.
+    # Generate the primary key in PostgreSQL instead, once per inserted row.
+    stage = db.table("sendra_rows", *(db.column(col.name, col.type) for col in columns), schema="pg_temp")
+    source = db.select(db.cast(db.func.gen_random_uuid(), db.String), *stage.c)
+    return connection.execute(statement.from_select(["id", *names], source)).all()
+
+
+def contact_ids(ids):
+    return db.func.unnest(db.bindparam("contact_ids", ids, type_=db.ARRAY(db.String)))
 
 
 def insert_batch(record, batch):
@@ -163,16 +231,23 @@ def insert_batch(record, batch):
     extras = {}
     contact_type = record.settings.get("contact_type", "keep")
     allowed = []
+    blocked = blocked_keys(batch) if contact_type != "bounced" else set()
     for row in batch:
-        if contact_type != "bounced" and GlobalSuppression.matches(row["email"]):
+        email = row["email"]
+        if email in blocked or email.rsplit("@", 1)[1] in blocked:
             record.blacklisted += 1
             continue
         if contact_type == "bounced":
             row["email_status"] = "Bounced"
         elif contact_type in {"subscribed", "unsubscribed", "blocked"}:
             row["subscription_status"] = contact_type.title()
+            if contact_type == "unsubscribed":
+                row["lifecycle_status"] = "Inactive"
         row["workspace_id"] = record.workspace_id
-        extras.setdefault(row["email"], row.pop("_attributes", {}))
+        if email in extras:
+            record.duplicates += 1
+            continue
+        extras[email] = row.pop("_attributes", {})
         allowed.append(row)
     batch = allowed
     if not batch:
@@ -180,23 +255,34 @@ def insert_batch(record, batch):
     statement = insert(Contact).on_conflict_do_nothing(
         index_elements=["workspace_id", "email"]
     ).returning(Contact.id, Contact.email)
-    created = db.session.execute(statement, batch).all()
+    use_copy = insert is pg_insert and db.engine.dialect.driver == "psycopg" and len(batch) >= 100
+    created = copy_contacts(batch, statement) if use_copy else db.session.execute(statement, batch).all()
     ids = [key for key, email in created]
-    apply_contact_type(record, extras, contact_type)
+    apply_contact_type(record, extras, contact_type, insert)
     attributes = [{"contact_id": key, "attributes": extras[email]} for key, email in created if extras[email]]
     if attributes:
         db.session.execute(db.insert(SegmentAttributes), attributes)
     segment_id = record.settings.get("segment_id")
     if segment_id:
-        members = db.select(db.literal(segment_id), Contact.id).where(
-            Contact.workspace_id == record.workspace_id, Contact.deleted_at.is_(None),
-            Contact.email.in_(list(extras))
-        )
+        if use_copy and len(ids) == len(batch):
+            # A completely new batch already has every eligible contact ID.
+            members = db.select(db.literal(segment_id), contact_ids(ids))
+        else:
+            members = db.select(db.literal(segment_id), Contact.id).where(
+                Contact.workspace_id == record.workspace_id, Contact.deleted_at.is_(None),
+                Contact.email.in_(list(extras))
+            )
         result = db.session.execute(insert(Membership).from_select(
             ["segment_id", "contact_id"], members
         ).on_conflict_do_nothing(index_elements=["segment_id", "contact_id"]).returning(Membership.contact_id))
         record.linked += len(result.all())
-    if ids:
+    if ids and use_copy:
+        metadata = {"import_id": record.id, "contact_type": contact_type}
+        events = db.select(contact_ids(ids), db.literal("created"), db.literal("Contact created"),
+                           db.literal("Import"), db.literal(metadata, type_=db.JSON))
+        db.session.execute(db.insert(ContactActivity.__table__).from_select(
+            ["contact_id", "type", "description", "source", "metadata_json"], events))
+    elif ids:
         db.session.execute(db.insert(ContactActivity), [
             dict(contact_id=key, type="created", description="Contact created",
                  source="Import", metadata_json={"import_id": record.id, "contact_type": contact_type})
@@ -269,6 +355,9 @@ def run_import(record, raw):
         # Keep progress visible separately from the atomic contact transaction.
         job_id = record.id
         db.session.expunge(record)
+        postgres = db.engine.dialect.name == "postgresql"
+        batch_size = 5000 if postgres else 400
+        last_progress = monotonic()
         with db.session.begin_nested():
             if segment_id:
                 target = Segment.query.filter_by(id=segment_id, workspace_id=record.workspace_id, revision=0).with_for_update().first()
@@ -284,10 +373,13 @@ def run_import(record, raw):
                         reason = "Invalid email or field format."
                     reasons[reason] += 1
                     record.invalid += 1
-                if len(batch) == 500:
+                # Publish only flushed counts. Slow or invalid rows still get a heartbeat.
+                report = postgres and processed % 500 == 0 and monotonic() - last_progress >= 0.5
+                if batch and (len(batch) >= batch_size or report):
                     insert_batch(record, batch)
                     batch.clear()
-                if processed % 100 == 0 and db.engine.dialect.name == "postgresql":
+                if report:
+                    last_progress = monotonic()
                     with db.engine.begin() as connection:
                         connection.execute(db.update(ContactImport).where(ContactImport.id == job_id).values(
                             settings={"queued": True, "segment_id": segment_id, "linked": record.linked,

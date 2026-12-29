@@ -1,10 +1,5 @@
 {% if views %}
-<div class="wm-stats">
-  {% for label, value in [('Active visitors', totals[2]), ('Page views · 24h', totals[0]), ('Unique visitors · 24h', totals[1]), ('Known contacts · 24h', totals[3])] %}
-    <section><small>{{ label }}</small><strong>{{ '{:,}'.format(value) }}</strong></section>
-  {% endfor %}
-</div>
-<section class="wm-feed">
+<section class="wm-feed" data-online="{{ online_count }}">
   <div class="wm-head"><h2>Live activity</h2><span>Updated {{ (now|browser_time).strftime('%H:%M:%S') }}</span></div>
   <p>Active tabs first, then recent visits. Select a page for details. Location falls back to the browser time zone.</p>
   <div class="wm-grid wm-label"><span>Page / URL</span><span>Visitor</span><span>Location</span><span>Device</span><span>Opened</span></div>

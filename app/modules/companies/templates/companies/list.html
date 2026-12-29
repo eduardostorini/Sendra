@@ -54,6 +54,7 @@
                   {% if row.name and row.domain %}<small>{{ row.domain }}</small>{% endif %}
                 </span>
               </a>
+              <a href="/s/saturation/companies?q={{(row.domain or row.name)|urlencode}}" class="sat-mark" data-pressure-company="{{row.domain or row.name}}">Pressure</a>
             </td>
             <td><a href="{{ target }}" class="status status-lead">{{ row.people }}</a></td>
             <td>{{ row.industry or '—' }}</td>

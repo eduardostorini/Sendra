@@ -11,6 +11,38 @@
 .wm-actions {justify-content:flex-start;margin-bottom:15px}
 .wm-actions span,.wm-online {color:#13976d}
 .wm .wm-warning,#wm-error {color:var(--orange)}
+.wm header .wm-actions {margin:0}
+.wm-period {display:flex;gap:3px;padding:4px;background:var(--card);border:1px solid var(--border);border-radius:11px}
+.wm-period a {font-size:12px;font-weight:600;color:var(--muted);padding:8px 12px;border-radius:7px}
+.wm-period a:hover,.wm-period a[aria-current] {color:var(--orange);background:var(--soft)}
+.wm-charts {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.wm-charts section:first-child {grid-column:1/-1}
+.wm-charts section {display:flex;flex-direction:column}
+.wm-charts section>p {font-size:11px;margin-top:auto;padding-top:14px}
+.wm-timeline {display:flex;align-items:stretch;gap:clamp(2px,.6vw,10px);height:140px;margin:35px 0 27px;
+    background:repeating-linear-gradient(to top,var(--border) 0 1px,transparent 1px 25%)}
+.wm-slot {flex:1;min-width:0;display:flex;flex-direction:column;justify-content:flex-end;position:relative}
+.wm-slot i {display:block;min-height:2px;background:linear-gradient(var(--orange2),var(--orange));border-radius:5px 5px 0 0}
+.wm-slot:hover i,.wm-slot:focus i {background:#4276d9}
+.wm-slot b,.wm-slot small {position:absolute;left:50%;transform:translateX(-50%);font-size:11px;white-space:nowrap}
+.wm-slot b {top:-21px}
+.wm-slot small {top:calc(100% + 8px)}
+.wm-slot:not(:nth-child(4n+1)) small {display:none}
+.wm-ranking {--bar:#0eae87}
+.wm-ranking:nth-child(3) {--bar:#5979e9}
+.wm-ranking:nth-child(4) {--bar:var(--orange)}
+.wm-ranking:nth-child(5) {--bar:#9165d9}
+.wm-rank {margin-top:16px}
+.wm-rank b {min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:550}
+.wm-rank .wm-head {flex-wrap:nowrap}
+.wm-rank>div:last-child {margin-top:6px;background:var(--bg);height:7px;border-radius:5px}
+.wm-rank i {display:block;height:100%;border-radius:inherit;background:var(--bar);min-width:3px}
+@media(max-width:760px){
+    .wm-charts {grid-template-columns:minmax(0,1fr)}
+    .wm-slot:nth-child(4n+1) small {display:none}
+    .wm-slot:nth-child(8n+2) small {display:block}
+    .wm-slot b {font-size:10px}
+}
 .wm-stats {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:15px;margin-bottom:20px}
 .wm-stats strong {display:block;font-size:28px;margin-top:10px;letter-spacing:-1px}
 .wm-stats section:first-child strong {color:#13976d}

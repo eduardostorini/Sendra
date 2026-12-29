@@ -44,6 +44,21 @@
 .mail-library h2 span,#file-count { display:inline-block; border-radius:20px; padding:3px 8px; font-size:11px; background:var(--bg); color:var(--muted); }
 .mail-heading form input[type=search] { width:min(220px,54vw); padding:8px 10px; }
 .mail-scroll { overflow:auto; }
+.campaign-room {display:flex;flex-direction:column}
+.campaign-templates {order:1;margin-top:22px}
+.campaign-templates summary {cursor:pointer;font-weight:600;width:fit-content;margin-bottom:14px}
+.campaign-room .campaign-table :is(td,th) {padding:14px 10px;white-space:nowrap;text-align:right;font-variant-numeric:tabular-nums}
+.campaign-room .campaign-table :is(td,th):first-child {padding-left:20px;white-space:normal;min-width:165px;text-align:left}
+.campaign-room .campaign-table :is(td,th):last-child {padding-right:18px;text-align:left}
+.campaign-table small {display:block;margin-top:4px;max-width:235px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.campaign-table form {display:flex;gap:5px}
+.campaign-table details[open] form {margin-top:5px}
+.campaign-table .btn.cancel {color:#c32c35}
+.campaign-status {display:inline-block;border-radius:18px;padding:4px 9px;background:var(--bg);font-size:11px;font-weight:600}
+.campaign-status.sent,.campaign-status.sending {color:#13754b;background:#e4f8ee}
+.campaign-status.paused,.campaign-status.partial {color:#895400;background:#fff2cb}
+.campaign-status.failed,.campaign-status.cancelled {color:#ae3030;background:#ffeaea}
+.campaign-room .campaign-note {padding:12px 20px;border-top:1px solid var(--border);font-size:11px}
 .mail-scroll table { width:100%; border-collapse:collapse; text-align:left; font-size:12px; }
 .mail-scroll :is(td,th) { padding:16px 18px; border-top:1px solid var(--border); overflow-wrap:anywhere; max-width:300px; }
 .mail-scroll th { font-weight:600; background:var(--bg); color:var(--muted); }

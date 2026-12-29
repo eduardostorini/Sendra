@@ -4,20 +4,46 @@
 <div class="wm" data-live="{{ url_for('website.live') }}">
   <header>
     <div><h1>Website Monitor</h1><p>Website activity in {{ current_workspace.name }}</p></div>
-    <button class="btn" id="wm-install" {% if not views %}hidden{% endif %}><i data-lucide="code-xml"></i>Installation code</button>
+    <div class="wm-actions">
+      <nav class="wm-period" aria-label="Analytics period">
+        {% for key,label in [('24h','24 hours'),('7d','7 days'),('30d','30 days')] %}
+        <a href="{{ url_for('website.monitor',period=key) }}" {% if period == key %}aria-current="page"{% endif %}>{{ label }}</a>
+        {% endfor %}
+      </nav>
+      <button class="btn" id="wm-install" {% if not views %}hidden{% endif %}><i data-lucide="code-xml"></i>Installation code</button>
+    </div>
   </header>
   <section id="wm-code" {% if views %}hidden{% endif %}>
     <div class="wm-head"><h2>Install the tracking script</h2><span id="wm-wait" {% if views %}hidden{% endif %}>Waiting for first visit</span></div>
     <p>Place this snippet in the <code>&lt;head&gt;</code> of each page, after analytics consent. Open your site to verify the installation.</p>
-    <pre id="wm-snippet" tabindex="0">&lt;script defer src="{{ url_for('static', filename='js/website-monitor.js', _external=True) }}" data-site="{{ site.token }}" referrerpolicy="no-referrer"&gt;&lt;/script&gt;</pre>
-    <div class="wm-actions"><button class="btn primary" id="wm-copy"><i data-lucide="copy"></i>Copy code</button><span role="status" id="wm-feedback"></span></div>
-    {% if request.host.split(':')[0] in ['localhost','127.0.0.1'] or not request.is_secure %}
+    {% set local = request.host.split(':')[0] in ['localhost', '127.0.0.1'] or request.host.startswith('[::1]') %}
+    {% set tracker = url_for('static', filename='js/website-monitor.js', _external=True, _scheme=request.scheme if local else 'https') %}
+    <pre id="wm-snippet" tabindex="0">&lt;script defer src="{{ tracker }}" data-site="{{ site.token }}" referrerpolicy="no-referrer"&gt;&lt;/script&gt;</pre>
+    <div class="wm-actions"><button class="btn primary" id="wm-copy" data-copy="wm-snippet"><i data-lucide="copy"></i>Copy code</button><span role="status"></span></div>
+    <details>
+      <summary>Google Tag Manager</summary>
+      {% set gtm_url = tracker ~ '?site=' ~ site.token %}
+      <p>Use one method per page. Replace the old tag and trigger after analytics consent. Test in Preview before publishing.</p>
+      <h3>Custom HTML</h3>
+      <pre id="wm-gtm" tabindex="0">&lt;script src="{{ gtm_url }}"&gt;&lt;/script&gt;</pre>
+      <div class="wm-actions"><button class="btn primary" data-copy="wm-gtm"><i data-lucide="copy"></i>Copy GTM HTML</button><span role="status"></span></div>
+      <h3>Custom tag template</h3>
+      <p>In a web container, open Templates → Tag Templates → New. Name the template Sendra and paste this into Code.</p>
+      <pre id="wm-template" tabindex="0">const injectScript = require('injectScript');
+injectScript({{ gtm_url|tojson }}, data.gtmOnSuccess, data.gtmOnFailure);</pre>
+      <div class="wm-actions"><button class="btn" data-copy="wm-template"><i data-lucide="copy"></i>Copy template code</button><span role="status"></span></div>
+      <p>Under Permissions → Injects scripts, allow this URL. Save the template, then create a tag using Sendra.</p>
+      <pre id="wm-permission" tabindex="0">{{ gtm_url }}</pre>
+      <div class="wm-actions"><button class="btn" data-copy="wm-permission"><i data-lucide="copy"></i>Copy allowed URL</button><span role="status"></span></div>
+    </details>
+    {% if local %}
     <p class="wm-warning">For an external site, open Sendra at its public HTTPS address before copying the snippet.</p>
     {% endif %}
     <p>Sendra stores a browser ID on the site for 90 days. A submitted Sendra form embedded on that site links earlier and future visits to the contact. Visitors with Global Privacy Control or Do Not Track enabled are skipped.</p>
   </section>
   <div id="wm-error" role="alert" hidden>Connection interrupted. Retrying…</div>
+  <div id="wm-overview" data-url="{{ url_for('website.charts',period=period) }}">{% include 'website/overview.html' %}</div>
   <div id="wm-live">{% include 'website/live.html' %}</div>
 </div>
 {% endblock %}
-{% block scripts %}<script defer src="{{ url_for('static',filename='js/website-dashboard.js') }}"></script>{% endblock %}
+{% block scripts %}<script defer src="{{ url_for('static',filename='js/website-dashboard.js',v='charts') }}"></script>{% endblock %}

@@ -24,12 +24,44 @@ class SendingAccount(db.Model):
 
     sender = db.Column(db.String(180), nullable=False)
     daily_limit = db.Column(db.Integer, nullable=False)
+    mail_settings = db.Column(db.JSON, nullable=False, default=dict, server_default="{}")
+    next_send = db.Column(db.DateTime(timezone=True))
+
+    @property
+    def reply_to(self):
+        return (self.mail_settings or {}).get("reply_to", "")
+
+    @property
+    def smtp_host(self):
+        return (self.mail_settings or {}).get("smtp_host", "")
+
+    @property
+    def outgoing_service(self):
+        provider = (self.mail_settings or {}).get("provider")
+        if provider == "postal":
+            return "Postal API"
+        if provider == "resend":
+            return "Resend API"
+        if provider == "sendgrid":
+            return "SendGrid API"
+        return self.smtp_host
+
     day = db.Column(db.Date)
     used = db.Column(db.Integer, nullable=False, default=0)
 
     @classmethod
     def available(cls):
         return cls.query.order_by(cls.is_default.desc(), cls.address).all()
+
+
+class DripMessage(db.Model):
+    __tablename__ = "drip_messages"
+    token = db.Column(db.String(32), primary_key=True)
+    sequence_id = db.Column(db.Integer, db.ForeignKey("drip_sequences.id", ondelete="CASCADE"), nullable=False)
+    contact_id = db.Column(db.String(36), db.ForeignKey("contacts.id", ondelete="CASCADE"), nullable=False)
+    links = db.Column(db.JSON, nullable=False)
+    opened = db.Column(db.Boolean, nullable=False, default=False)
+    clicked = db.Column(db.Boolean, nullable=False, default=False)
 
 
 class Sequence(db.Model):
@@ -45,8 +77,13 @@ class Sequence(db.Model):
     __mapper_args__ = {"version_id_col": revision}
 
 
-class Enrollment(db.Model):
+from app.queue_data import QueueTiming
+
+
+class Enrollment(QueueTiming, db.Model):
     __tablename__ = "drip_enrollments"
+    scheduled_at = db.Column(db.DateTime(timezone=True))
+    event_token = db.Column(db.String(32), index=True)
     sequence_id = db.Column(db.Integer, db.ForeignKey("drip_sequences.id"), primary_key=True)
     contact_id = db.Column(db.String(36), db.ForeignKey("contacts.id", ondelete="CASCADE"), primary_key=True)
     address = db.Column(db.String(320), nullable=False)

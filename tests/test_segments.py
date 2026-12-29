@@ -5,7 +5,8 @@ import pytest
 from app import create_app
 from app.config import TestConfig
 from app.extensions import db
-from app.modules.contacts.models import Contact, ContactActivity
+from app.modules.contacts.company_sync import DOMAIN_KEY
+from app.modules.contacts.models import Contact, ContactActivity, ContactPreference
 from app.modules.contacts.tasks import process_import
 from app.modules.segments import tasks
 from app.modules.segments.models import Membership, Segment
@@ -167,6 +168,119 @@ def test_mixed_conditions_and_revisions(client):
         assert Contact.query.count() == 2
         assert not Membership.query.count()
 
+def test_delete_from_segment_directory(client):
+    manual = create(client, "People")
+    client.post("/s/contacts/new", data={"email": "member@example.org", "country": "Brazil"})
+    client.post(f"/s/segments/{manual}/members", data={"email": "member@example.org"})
+    dynamic = create(client, "Brazil", [("country", "equals", "Brazil")])
+    page = client.get("/s/segments?tab=all&q=").text
+    for key in (manual, dynamic):
+        action = f"/s/segments/{key}/delete"
+        assert f'action="{action}"' in page
+        assert client.post(action).status_code == 302
+        with client.application.app_context():
+            assert db.session.get(Segment, key) is None
+            assert Membership.query.filter_by(segment_id=key).count() == 0
+            assert Contact.query.one().deleted_at is None
+
+
+@pytest.mark.parametrize("mode,value,sizes", [("parts", 3, [4, 3, 3]), ("size", 4, [4, 4, 2])])
+def test_split_list(client, mode, value, sizes):
+    key = create(client, "Audience")
+    with client.application.app_context():
+        for i in range(10):
+            person = Contact(email=f"member{i}@example.org")
+            db.session.add(person)
+            db.session.flush()
+            db.session.add(Membership(segment_id=key, contact_id=person.id))
+        db.session.commit()
+
+    path = "/s/settings/tools"
+    data = dict(source=key, mode=mode, value=value)
+    assert "Audience (10)" in client.get(path).text
+    page = client.post(path, data=data, follow_redirects=True)
+    assert "Divisão concluída" in page.text
+    assert "já existe" in client.post(path, data=data, follow_redirects=True).text.lower()
+    with client.application.app_context():
+        def members(segment_id):
+            return {m.contact_id for m in Membership.query.filter_by(segment_id=segment_id)}
+
+        outputs = Segment.query.filter(Segment.id != key).order_by(Segment.name).all()
+        assert [item.name for item in outputs] == [f"Audience - {i}" for i in range(1, 4)]
+        assert [len(members(item.id)) for item in outputs] == sizes
+        assert set().union(*(members(item.id) for item in outputs)) == members(key)
+        assert Contact.query.count() == 10
+
+
+def test_split_large_list_queued(client, monkeypatch):
+    key = create(client, "Bulk")
+    with client.application.app_context():
+        people = [dict(id=str(i), email=f"c{i}@example.org") for i in range(10001)]
+        db.session.execute(db.insert(Contact), people)
+        db.session.execute(db.insert(Membership), [
+            dict(segment_id=key, contact_id=p["id"]) for p in people
+        ])
+        db.session.commit()
+    queued = []
+    monkeypatch.setattr(tasks.split_segment, "delay", queued.append)
+    response = client.post("/s/settings/tools", data=dict(source=key, mode="parts", value=2))
+    assert "Divisão em andamento" in client.get(response.location).text
+    with client.application.app_context():
+        tasks.split_segment.run(queued[0])
+        tasks.split_segment.run(queued[0])
+        assert Segment.query.count() == 3
+        assert Membership.query.count() == 20002
+    assert "Divisão concluída" in client.get(response.location).text
+
+
+def test_segment_email_breakdown(client):
+    key = create(client, "Customers")
+    create(client, "Empty")
+    with client.application.app_context():
+        for i, status in enumerate(["valid", "Valid", "not valid", "unknown", "Bounced"]):
+            subscription = ["Subscribed", "Unsubscribed", "Subscribed", "Manually Unsubscribed", "Blocked"][i]
+            contact = Contact(email=f"person{i}@example.org", email_status=status, subscription_status=subscription)
+            if status == "Bounced":
+                contact.deleted_at = tasks.utcnow()
+            db.session.add(contact)
+            db.session.flush()
+            db.session.add(Membership(segment_id=key, contact_id=contact.id))
+        db.session.commit()
+    page = client.get("/s/segments?tab=manual").text
+    assert page.count('class="email-bar"') == 2
+    assert "50.0% subscribed" in page
+    assert "Subscribed · 2 (50.0%)" in page
+    assert "Unsubscribed · 1 (25.0%)" in page
+    assert "Manually Unsubscribed · 1 (25.0%)" in page
+    assert 'data-status="Blocked"' not in page
+    assert "50.0% valid" in page
+    assert "Valid · 2 (50.0%)" in page
+    assert "Invalid · 1 (25.0%)" in page
+    assert "Unknown · 1 (25.0%)" in page
+    assert 'data-status="Bounced"' not in page
+
+
+def test_add_new_member_by_email(client):
+    key = create(client, "Readers")
+    path = f"/s/segments/{key}/members"
+    assert client.post(path, data={"email": "bad-email"}).status_code == 302
+    for email in (" Reader@example.org ", "reader@example.org"):
+        response = client.post(path, data={"email": email}, follow_redirects=True)
+        assert "reader@example.org" in response.text
+    with client.application.app_context():
+        contact = Contact.query.one()
+        assert Membership.query.one().contact_id == contact.id
+        assert Membership.query.one().segment_id == key
+        contact.deleted_at = tasks.utcnow()
+        db.session.commit()
+    other = create(client, "Other")
+    response = client.post(f"/s/segments/{other}/members", data={"email":"reader@example.org"}, follow_redirects=True)
+    assert "Restore it before adding" in response.text
+    with client.application.app_context():
+        assert Contact.query.one().deleted_at
+        assert Membership.query.count() == 1
+
+
 def test_empty_manual_list_accepts_an_existing_email_without_new_contacts(client):
     key = create(client, "People")
     client.post("/s/contacts/new", data={"email": "test@example.org", "first_name": "Test"})
@@ -178,6 +292,41 @@ def test_empty_manual_list_accepts_an_existing_email_without_new_contacts(client
         assert Membership.query.count() == 1
         profile = "/s/contacts/" + person.id
     assert f'/s/segments/{key}"'.encode() in client.get(profile).data
+
+
+def test_add_contact_to_lists_from_profile(client):
+    keys = [create(client, name) for name in ("Readers", "Leads")]
+    with client.application.app_context():
+        person = Contact(email="reader@example.org", subscription_status="Unsubscribed")
+        db.session.add(person)
+        db.session.commit()
+        path = "/s/contacts/" + person.id
+    page = client.get(path).text
+    assert 'id="contact-segments"' in page and 'Browse segments' not in page
+    assert page.count('name="segment_ids"') == 2
+    assert client.post(path + "/segments", data={"segment_ids": [keys[0], 999999]}).status_code == 400
+    for _ in range(2):
+        page = client.post(path + "/segments", data={"segment_ids": keys}, follow_redirects=True).text
+        assert page.count('type="checkbox" checked disabled') == 2
+    with client.application.app_context():
+        assert Membership.query.count() == 2
+        assert Contact.query.one().subscription_status == "Unsubscribed"
+
+
+def test_contact_lists_column(client):
+    manual = create(client, "Audience")
+    client.post("/s/contacts/new", data={"email": "member@example.org", "country": "Brazil"})
+    client.post("/s/contacts/new", data={"email": "outside@example.org"})
+    client.post(f"/s/segments/{manual}/members", data={"email": "member@example.org"})
+    dynamic = create(client, "Brazil", [("country", "equals", "Brazil")])
+    for headers in ({}, {"HX-Request": "true"}):
+        page = client.get("/s/contacts", headers=headers).text
+        assert 'scope="col">Lists</th>' in page
+        assert f'href="/s/segments/{manual}" title="Audience"' in page
+        assert f'href="/s/segments/{dynamic}" title="Brazil"' in page
+        assert page.count('class="contact-lists"') == 2
+        assert page.count('Show more lists for') == 1
+    assert 'class="contact-lists"' not in client.get(f"/s/segments/{manual}").text
 
 
 def test_company_properties_and_contact_updates(client):
@@ -293,5 +442,25 @@ def test_segment_contact_directory(client):
         assert db.session.get(Contact, member_id).deleted_at is None
 
 
+def test_non_free_email_uses_current_workspace_providers(client):
+    with client.application.app_context():
+        db.session.add_all(Contact(email=email) for email in (
+            "a@GMAIL.COM", "b@mx.gmail.com", "c@notgmail.com", "d@empresa.com.br", "invalid"
+        ))
+        db.session.commit()
+    key = create(client, "Business", [("non_free_email", "is true", "")])
+    free = create(client, "Free", [("non_free_email", "is false", "")])
 
+    def emails(segment_id):
+        return {email for email, in db.session.query(Contact.email).join(
+            Membership, Membership.contact_id == Contact.id
+        ).filter(Membership.segment_id == segment_id)}
 
+    with client.application.app_context():
+        assert emails(key) == {"c@notgmail.com", "d@empresa.com.br"}
+        assert emails(free) == {"a@GMAIL.COM", "b@mx.gmail.com"}
+        db.session.add(ContactPreference(workspace_id="default", preferences={DOMAIN_KEY: ["empresa.com.br"]}))
+        db.session.commit()
+        tasks.refresh_segments.run()
+        assert emails(free) == {"d@empresa.com.br"}
+        assert emails(key) == {"a@GMAIL.COM", "b@mx.gmail.com", "c@notgmail.com"}

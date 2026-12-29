@@ -1,0 +1,42 @@
+.mailbox {max-width:940px;margin:0 auto 60px;font-size:14px}
+.mailbox #mb-outgoing fieldset {padding:0;margin:0;min-width:0;border:none}
+.mailbox #mb-outgoing [hidden] {display:none!important}
+.mailbox #mb-sendgrid input, .mailbox #mb-resend input, .mailbox #mb-postal input {font-family:Consolas,monospace}
+.mailbox #mb-provider {font-weight:600}
+.mailbox header,.mailbox footer,.mb-test,.mb-toolbar,.mailbox .mb-check {display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.mailbox h1 {font-size:26px;letter-spacing:-.7px;margin:15px 0 6px}
+.mailbox header span {background:var(--soft);color:var(--orange);border-radius:20px;font-weight:700;font-size:11px;padding:6px 12px}
+.mailbox>a,.mailbox p,.mailbox small {font-size:13px;color:var(--muted);line-height:1.55;font-weight:400}
+.mailbox p {margin:6px 0 15px}
+.mailbox section {background:var(--card);border:1px solid var(--border);border-radius:15px;padding:clamp(16px,3vw,26px);margin-top:18px;box-shadow:var(--shadow)}
+.mailbox h2 {font-size:17px;letter-spacing:-.35px;margin:0 0 16px}
+.mb-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:17px 22px;margin-bottom:15px}
+.mb-wide {grid-column:1/-1}
+.mailbox label {display:grid;gap:7px;font-size:13px;font-weight:600;min-width:0}
+.mailbox :is(input:not([type=checkbox]),select,textarea),.mb-editor {border:1px solid var(--border);border-radius:9px;background:var(--card);color:inherit;padding:11px 12px;width:100%;min-width:0;font:400 14px/1.45 Inter,sans-serif}
+.mailbox :is(input,textarea,select,button,[contenteditable]):focus-visible {outline:2px solid var(--orange);outline-offset:1px}
+.mailbox [hidden] {display:none!important}
+.mailbox input[type=number] {max-width:235px}
+.mailbox #mb-vars {width:auto;margin-top:10px}
+.mb-test {border-top:1px solid var(--border);padding-top:18px;align-items:flex-end}
+.mb-test label {flex:1;min-width:min(240px,100%)}
+.mb-test .btn,.mailbox footer .btn {height:43px}
+.mailbox .mb-error {color:#bb3832;background:#ffefef;border-radius:8px;padding:12px}
+#mb-result {color:#128761;font-weight:600}
+#mb-result.mb-error {display:block;color:#bb3832}
+.mailbox .mb-editor {padding:0;overflow:hidden}
+.mb-toolbar {gap:3px;background:var(--bg);border-bottom:1px solid var(--border);padding:7px}
+.mb-toolbar button,.mailbox .mb-toolbar select {width:auto;min-height:30px;border:1px solid transparent;background:none;border-radius:6px;padding:4px 7px;font-size:13px;cursor:pointer}
+.mb-toolbar button:hover,.mb-toolbar [aria-pressed=true] {background:var(--card);border-color:var(--border);color:var(--orange)}
+.mb-toolbar [data-command=bold] {font-weight:800}
+.mb-toolbar [data-command=italic] {font-style:italic}
+.mb-toolbar [data-command=underline] {text-decoration:underline}
+.mb-toolbar [data-command=strikeThrough] {text-decoration:line-through}
+#mb-visual,.mailbox #mb-source {display:block;min-height:165px;padding:15px;max-height:440px;overflow:auto;overflow-wrap:anywhere;border:none;border-radius:0}
+#mb-visual {background:white;color:#24262b}
+#mb-visual img {max-width:100%}
+#mb-visual a,#mb-preview span {text-decoration:underline;color:#2866c6}
+#mb-visual :is(ul,ol) {padding-left:24px}
+.mailbox #mb-source {font:13px/1.6 monospace}
+.mailbox footer {justify-content:flex-end;margin-top:20px}
+@media(max-width:680px){.mb-grid{grid-template-columns:1fr}.mailbox h1{font-size:22px}.mb-test .btn{width:100%}}

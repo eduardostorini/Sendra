@@ -1,4 +1,25 @@
 #drip {max-width:1440px;margin:auto}
+.dr-back {display:inline-block;margin-bottom:10px;font-size:12px;color:var(--muted)}
+.dr-back:hover,.dr-table a:not(.btn):hover {color:var(--orange)}
+.dr-library {overflow:hidden}
+.dr-library .dr-title {padding:15px 18px}
+.dr-library input {min-width:0;width:min(240px,60vw);height:34px;padding:0 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:inherit;font-size:12px}
+.dr-library .table-scroll {max-height:max(260px,calc(100dvh - 280px));overflow:auto;border-block:1px solid var(--border)}
+.dr-library .count-badge {font-size:12px;color:var(--muted);margin-left:5px}
+.dr-table {width:100%;border-spacing:0}
+.dr-table :is(td,th) {text-align:right;padding:12px 10px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.dr-table :is(td,th):first-child {text-align:left;min-width:190px;padding-left:18px}
+.dr-table :is(td,th):last-child {text-align:left;padding-right:18px}
+.dr-table td:first-child a,.dr-table small {display:block;white-space:normal;overflow-wrap:anywhere;max-width:255px}
+.dr-table td:first-child a {font-size:13px;font-weight:650;margin-bottom:3px}
+.dr-table .dr-actions {flex-wrap:nowrap;gap:6px}
+.dr-table .dr-status.active {color:#13754b;background:#e4f8ee}
+.dr-table .dr-status.paused {color:#895400;background:#fff2cb}
+.dr-table .dr-status.completed {color:#245bb4;background:#e8f2ff}
+.dr-table .dr-status.draft {color:var(--muted);background:var(--bg)}
+#drip .dr-empty {text-align:center;padding:52px 18px;white-space:normal}
+#drip .dr-empty svg {width:30px;height:30px;color:var(--orange)}
+#drip .dr-empty h2 {margin:12px 0 5px}
 #drip h1,#drip h2,#drip p {margin:0}
 #drip h1 {font-size:27px;letter-spacing:-.8px;margin-bottom:7px}
 #drip h2 {font-size:16px;letter-spacing:-.35px}

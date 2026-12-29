@@ -12,7 +12,7 @@ from app.modules.tables import apply_filters, day_value, ordering, query_link, s
 companies_bp = Blueprint("companies", __name__, url_prefix="/s/companies", template_folder="templates")
 
 
-def company_members(*criteria):
+def company_members(*criteria, workspace_id=None):
     # Use the registered domain before the website. Never group by personal email.
     source = func.lower(func.trim(func.coalesce(
         func.nullif(func.trim(Contact.company_domain), ""), Contact.website, ""
@@ -31,7 +31,7 @@ def company_members(*criteria):
         Contact.id, name.label("name"), domain.label("domain"),
         func.nullif(func.trim(Contact.industry), "").label("industry"),
         func.nullif(func.trim(Contact.country), "").label("country"), Contact.created_at,
-    ).where(Contact.workspace_id == workspace_key(), Contact.deleted_at.is_(None), *criteria).cte("businesses")
+    ).where(Contact.workspace_id == (workspace_id or workspace_key()), Contact.deleted_at.is_(None), *criteria).cte("businesses")
     # A name without a website can join a known company only if its domain is unambiguous.
     by_name = func.coalesce(func.lower(base.c.name), base.c.id)
     first = func.min(base.c.domain).over(partition_by=by_name)

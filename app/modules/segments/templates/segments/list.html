@@ -1,4 +1,32 @@
 {% extends 'segments/base.html' %}
+{% macro breakdown(name, count, distribution, labels, title, primary) %}
+<td>
+  {% if count %}
+  <details class="email-breakdown">
+    <summary aria-label="{{ title }} for {{ name }}">
+      <span class="email-bar">
+        {% for label in labels if distribution.get(label) %}
+          {% set amount = distribution[label] %}
+          <span class="email-part" data-status="{{ label }}" style="flex:{{ amount }}"
+                title="{{ label }} · {{ '{:,}'.format(amount) }} ({{ '%.1f'|format(amount * 100 / count) }}%)"></span>
+        {% endfor %}
+      </span>
+      <span>{{ '%.1f'|format(distribution.get(primary, 0) * 100 / count) }}% {{ primary|lower }}</span>
+      <i data-lucide="chevron-down"></i>
+    </summary>
+    {% for label in labels if distribution.get(label) %}
+      {% set amount = distribution[label] %}
+      <div class="email-stat">
+        <span class="email-part" data-status="{{ label }}"></span>
+        {{ label }} <b>{{ '{:,}'.format(amount) }}</b>
+        <span>{{ '%.1f'|format(amount * 100 / count) }}%</span>
+      </div>
+    {% endfor %}
+  </details>
+  {% else %}—{% endif %}
+</td>
+{% endmacro %}
+
 {% block directory %}
 <header class="page-heading">
   <div><h1>Segments</h1><p>Dynamic segments update every 15 minutes.</p></div>
@@ -19,9 +47,9 @@
   {% if rows %}
   <div class="table-scroll">
     <table>
-      <thead><tr><th>Segment</th><th>Type</th><th>Contacts</th><th>Status</th><th>Last built</th><th></th></tr></thead>
+      <thead><tr><th>Segment</th><th>Type</th><th>Contacts</th><th>Email status</th><th>Subscription</th><th>Status</th><th>Last built</th><th></th></tr></thead>
       <tbody>
-      {% for item,count in rows %}
+      {% for item,count,distribution,subscriptions in rows %}
         <tr>
           <td><a class="contact-cell" href="{{ url_for('segments.detail',segment_id=item.id) }}">
             <span class="metric-icon {{ 'purple' if item.dynamic else 'orange' }}"><i data-lucide="{{ 'list-filter' if item.dynamic else 'list' }}"></i></span>
@@ -29,9 +57,20 @@
           </a></td>
           <td>{{ 'Dynamic' if item.dynamic else 'Manual' }}</td>
           <td><a class="status status-lead" href="{{ url_for('segments.detail',segment_id=item.id) }}">{{ '{:,}'.format(count) }}</a></td>
+          {{ breakdown(item.name, count, distribution, email_statuses, 'Email status', 'Valid') }}
+          {{ breakdown(item.name, count, subscriptions, subscription_statuses, 'Subscription', 'Subscribed') }}
           <td><span class="status status-{{ item.status|lower }}">{{ item.status }}</span></td>
           <td>{{ (item.refreshed_at|browser_time).strftime('%b %d, %Y · %H:%M %Z') if item.refreshed_at else '—' }}</td>
-          <td><a class="btn compact" href="{{ url_for('segments.edit',segment_id=item.id) }}">Edit</a></td>
+          <td>
+            <form class="segment-row-actions" method="post" action="{{ url_for('segments.delete',segment_id=item.id) }}"
+                  data-name="{{ item.name }}" onsubmit="return confirm('Delete “' + this.dataset.name + '”? All contacts will be kept.')">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <a class="btn compact" href="{{ url_for('segments.edit',segment_id=item.id) }}">Edit</a>
+              <button type="submit" class="btn compact delete-segment" aria-label="Delete {{ item.name }}">
+                <i data-lucide="trash-2"></i>Delete
+              </button>
+            </form>
+          </td>
         </tr>
       {% endfor %}
       </tbody>

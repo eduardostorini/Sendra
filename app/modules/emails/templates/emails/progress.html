@@ -1,0 +1,47 @@
+{% extends 'layouts/base.html' %}
+{% block content %}
+<style>
+.send-progress { max-width:960px; margin:10px auto; }
+.send-progress h1 { font-size:25px; margin:16px 0 5px; overflow-wrap:anywhere; }
+.send-progress h2 { font-size:16px; margin:0; }
+.send-progress p,.send-progress small { color:var(--muted); line-height:1.5; font-size:13px; margin:6px 0; }
+.send-progress section { margin:20px 0; padding:clamp(16px,3vw,27px); border:1px solid var(--border); border-radius:16px; background:var(--card); }
+.send-progress header,.send-progress li { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.send-progress header strong { font-size:25px; }
+.send-progress progress { width:100%; height:13px; border:0; appearance:none; margin:14px 0 5px; border-radius:9px; background:var(--border); overflow:hidden; }
+.send-progress progress::-webkit-progress-bar { background:var(--border); }
+.send-progress progress::-webkit-progress-value { background:#209b73; transition:width .35s; }
+.send-progress progress::-moz-progress-bar { background:#209b73; }
+.send-progress dl { display:grid; grid-template-columns:repeat(auto-fit,minmax(105px,1fr)); gap:16px; margin:21px 0 0; }
+.send-progress dt { color:var(--muted); font-size:12px; }
+.send-progress dd { margin:5px 0; font-size:21px; font-weight:650; }
+.send-progress ul { margin:12px 0 0; padding:0; }
+.send-progress li { border-top:1px solid var(--border); padding:11px 0; font-size:13px; overflow-wrap:anywhere; }
+.send-progress li b { flex:none; font-size:12px; }
+.send-progress [data-state=Sent] { color:#159264; }
+.send-progress [data-state=Sending] { color:#3783de; }
+.send-progress [data-state=Failed] { color:#de4747; }
+.send-progress [data-state=Paused] { color:#ca8118; }
+</style>
+<div class="send-progress" data-url="{{ status_url }}">
+  <a href="{{ url_for('.library') }}">← Campanhas</a>
+  <h1>Progresso do envio</h1>
+  <p>{{ draft.internal_name }} · {{ draft.subject }}</p>
+  <section>
+    <header><h2 id="send-phase" role="status">Consultando envios…</h2><strong id="send-percent">—</strong></header>
+    <progress aria-label="Progresso do envio"></progress>
+    <p id="send-total"></p>
+    <dl>
+      {% for key,label in [('Sent','Enviados'),('Sending','Em envio'),('Queued','Na fila'),('Failed','Falhas'),('Paused','Pausados'),('Cancelled','Cancelados')] %}
+        <div><dt>{{ label }}</dt><dd data-state="{{ key }}">—</dd></div>
+      {% endfor %}
+    </dl>
+  </section>
+  <section>
+    <header><h2>Destinatários</h2><small id="send-update"></small></header>
+    <p>Até 5 e-mails em envio ou na fila e 8 processados. Fechar a tela mantém o envio em andamento.</p>
+    <ul id="send-recipients"></ul>
+  </section>
+</div>
+{% endblock %}
+{% block scripts %}<script defer src="{{ url_for('static',filename='js/send-progress.js') }}"></script>{% endblock %}

@@ -1,0 +1,54 @@
+.nav:has(a[href="/s/saturation"].active){overflow-y:auto}
+#pressure{--accent:#ef570d;--border:var(--line,#e5e7eb);--ink:var(--text,#222834);--paper:var(--card,#fff);display:flex;flex-direction:column;min-width:0;gap:16px;color:var(--ink);font-size:13px;padding-bottom:35px}
+.dark #pressure{--paper:#1c2028;--ink:#f2f4f8;--border:#343b46}
+#pressure header,#pressure footer,#pressure .line,#pressure nav,#pressure .pair{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#pressure header{justify-content:space-between}
+#pressure h1{font-size:27px;letter-spacing:-.8px;display:flex;gap:12px;align-items:center;margin:4px 0}
+#pressure h2{font-size:15px;letter-spacing:-.2px;margin:0 0 14px}
+#pressure h3{font-size:13px;margin:20px 0 12px}
+#pressure small,#pressure p{color:#858995;font-size:12px}
+#pressure header>div>small{color:var(--accent);font-size:10px;letter-spacing:1.6px;font-weight:700}
+#pressure nav{border-bottom:1px solid var(--border);gap:20px}
+#pressure nav a{padding:11px 0;color:inherit;font-weight:500;white-space:nowrap;border-bottom:2px solid transparent}
+#pressure nav a.current,#pressure nav a:hover{border-color:var(--accent);color:var(--accent)}
+#pressure section,#pressure .cards>div,#pressure dialog{background:var(--paper);border:1px solid var(--border);border-radius:13px;padding:18px;min-width:0;color:var(--ink)}
+#pressure .cards,#pressure .inputs,#pressure .charts{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
+#pressure .inputs{grid-template-columns:repeat(auto-fit,minmax(142px,1fr))}
+#pressure .charts{grid-template-columns:1.6fr 1fr}
+#pressure .cards b{font-size:25px;font-variant-numeric:tabular-nums;display:block;font-weight:600;margin-top:8px}
+#pressure .cards>div{border-top:3px solid var(--tone,#ff641f);padding:14px}
+#pressure .plot{position:relative;height:215px}
+#pressure button,#pressure input,#pressure select,#pressure #export{border:1px solid var(--border);background:var(--paper);font:inherit;color:inherit;padding:8px 11px;min-height:35px;border-radius:8px;max-width:100%}
+#pressure :is(button,#export){cursor:pointer;font-weight:500;white-space:nowrap}
+#pressure :is(button,#export):hover{border-color:var(--accent);color:var(--accent)}
+#pressure .accent{color:#fff;background:#ec580d}
+#pressure .accent:hover{color:white;background:#c94600}
+#pressure button:disabled{opacity:.45;cursor:default}
+#pressure [type=search]{flex:1;min-width:min(250px,100%)}
+#pressure input[type=checkbox]{accent-color:var(--accent);min-height:0}
+#pressure .line{margin:7px 0}
+#pressure label{display:flex;flex-direction:column;gap:5px;font-size:12px}
+#pressure .scroll{overflow:auto;margin-top:10px}
+#pressure table{font-size:12px;white-space:nowrap;border-collapse:collapse;width:100%;text-align:left}
+#pressure td,#pressure th{padding:13px 9px;border-bottom:1px solid var(--border);text-align:left}
+#pressure th{font-weight:500;color:#838899}
+#pressure td small,#pressure td a{display:block}
+#pressure td button{padding:6px 8px;margin:1px;min-height:28px}
+#pressure .meter{border:0;min-width:96px;text-align:left;color:var(--tone);font-weight:650}
+#pressure .meter i{background:linear-gradient(90deg,var(--tone) var(--value),#98a4b22b var(--value));height:5px;border-radius:5px;display:block;margin-top:5px}
+#pressure .link,#pressure a{color:var(--accent);cursor:pointer}
+#pressure footer{justify-content:flex-end;margin-top:14px}
+#pressure #rules{display:grid;gap:14px}
+#pressure dialog{width:min(620px,98vw);max-height:96dvh;margin:0 0 0 auto;position:fixed;top:2vh;right:0;overflow:auto;overflow-wrap:anywhere;padding:24px}
+#pressure dialog::backdrop{background:#14192366}
+#pressure #dismiss{float:right;font-size:18px}
+#pressure article{border-left:2px solid #ff732f47;margin-left:4px;padding:8px 12px}
+#pressure #live{font-size:11px;font-weight:500;letter-spacing:0;color:#158158;background:#22ae7b16;padding:5px 9px;border-radius:16px}
+#pressure #message:empty,#pressure #pressure-message:empty{display:none}
+#pressure #pressure-message{color:#ca5709;padding:10px;background:#fd741210;border-radius:8px}
+#pressure .heat{display:grid;grid-template-columns:35px repeat(24,1fr);gap:2px;height:100%;font-size:9px;align-items:center}
+#pressure .heat i{border-radius:3px;height:20px}
+#pressure .heat i:hover{outline:2px solid #fa7100}
+#pressure #pilot{font-weight:600;color:var(--accent)}
+@media(max-width:1050px){#pressure .cards{grid-template-columns:repeat(3,minmax(0,1fr))}#pressure .charts{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){#pressure .cards{grid-template-columns:repeat(2,minmax(0,1fr))}#pressure nav{gap:12px;flex-wrap:nowrap;overflow:auto}#pressure section{padding:12px}#pressure .cards b{font-size:21px}#pressure .line>*{min-width:0;max-width:100%;flex:auto}}

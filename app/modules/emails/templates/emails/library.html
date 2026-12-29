@@ -2,15 +2,16 @@
 {% block content %}
 {% set item = 'campaign' if active == 'campaigns' else 'email' %}
 <link rel="stylesheet" href="{{ url_for('static',filename='css/emails.css') }}">
-<div class="mail-room">
+<div class="mail-room {{ 'campaign-room' if active == 'campaigns' }}">
   <header class="mail-bar">
     <div>
       <h1>{{ title }}</h1>
-      <p>{{ 'Design and manage your email campaigns.' if active == 'campaigns' else 'Build and manage your email designs.' }}</p>
+      {% if active != 'campaigns' %}<p>Build and manage your email designs.</p>{% endif %}
     </div>
     <a class="btn primary" href="{{ url_for('.editor') }}"><i data-lucide="plus"></i>Create {{ item }}</a>
   </header>
-  <div class="mail-heading"><h2>Start with a template</h2><a href="{{ url_for('.editor') }}">Start from scratch →</a></div>
+  {% if active == 'campaigns' %}<details class="campaign-templates"><summary>Start with a template</summary>
+  {% else %}<div class="mail-heading"><h2>Start with a template</h2><a href="{{ url_for('.editor') }}">Start from scratch →</a></div>{% endif %}
   <section class="mail-gallery">
     {% for key,html in previews.items() %}
       <a class="mail-sample" href="{{ url_for('.editor',template=key) }}">
@@ -21,6 +22,7 @@
       </a>
     {% endfor %}
   </section>
+  {% if active == 'campaigns' %}</details>{% endif %}
   <section class="mail-library">
     <div class="mail-heading">
       <h2>My {{ active }} <span>{{ page.total }}</span></h2>
@@ -29,7 +31,9 @@
         <button class="btn compact">Search</button>{% if term %}<a href="{{ url_for('.library') }}">Clear</a>{% endif %}
       </form>
     </div>
-    {% if page.items %}
+    {% if active == 'campaigns' %}
+      {% include 'emails/campaign_table.html' %}
+    {% elif page.items %}
     <div class="mail-scroll">
       <table>
         <thead><tr><th>Internal name</th><th>Subject</th><th>From</th><th>Last edited ({{ browser_timezone().key }})</th><th>Actions</th></tr></thead>

@@ -32,9 +32,19 @@ def lifecycle_options():
 def list_contacts():
     if request.args.get("tab") == "imports": return import_history()
     pagination = contact_page(request.args)
+    contact_lists = {}
+    if pagination.items:
+        memberships = db.select(Membership.contact_id, Segment.id, Segment.name).join(
+            Segment, Segment.id == Membership.segment_id
+        ).where(
+            Segment.workspace_id == workspace_key(),
+            Membership.contact_id.in_([contact.id for contact in pagination.items]),
+        ).order_by(Segment.name, Segment.id)
+        for contact_id, segment_id, name in db.session.execute(memberships):
+            contact_lists.setdefault(contact_id, []).append((segment_id, name))
     template = "contacts/_table.html" if request.headers.get("HX-Request") else "contacts/list.html"
     return render_template(template, contacts=pagination.items, pagination=pagination,
-                           metrics=metrics(), active="contacts", link=query_link,
+                           metrics=metrics(), active="contacts", link=query_link, contact_lists=contact_lists,
                            segment_options=workspace_segments().with_entities(Segment.id, Segment.name).order_by(Segment.name).all())
 
 
@@ -66,15 +76,44 @@ def detail(contact_id):
         ContactNote.id.desc()
     ).paginate(page=max(1, request.args.get("notes_page", 1, type=int)), per_page=10, error_out=False)
     check = last_check(contact.id)
-    memberships = Segment.query.join(Membership, Segment.id == Membership.segment_id).filter(
-        Segment.workspace_id == contact.workspace_id, Membership.contact_id == contact.id
-    ).order_by(Segment.name).all()
+    segments = workspace_segments().outerjoin(Membership, db.and_(
+        Segment.id == Membership.segment_id, Membership.contact_id == contact.id
+    )).add_columns(Membership.contact_id).order_by(Segment.name).all()
+    memberships = [item for item, member in segments if member]
+    available = [item for item, member in segments if not member and not item.dynamic]
     if check and check.metadata_json.get("state") == "Superseded":
         check = None
     from ..points.routes import contact_points
     return render_template("contacts/detail.html", contact=contact, point_info=contact_points(contact), active="contacts",
                            check=check, checking=pending(check), company_key=company_key_for(contact),
-                           memberships=memberships, notes=notes, related_deals=contact_deals(contact), **contact_fields(contact))
+                           memberships=memberships, available=available, notes=notes, related_deals=contact_deals(contact), **contact_fields(contact))
+
+
+@contacts_bp.post("/<contact_id>/segments")
+def add_to_segments(contact_id):
+    contact = db.get_or_404(Contact, contact_id, with_for_update=True)
+    target = url_for("contacts.detail", contact_id=contact.id)
+    if contact.deleted_at:
+        flash("Restore this contact first.", "error")
+        return redirect(target, 303)
+    try:
+        ids = {int(value) for value in request.form.getlist("segment_ids")}
+    except ValueError:
+        return "Invalid segment.", 400
+    if not ids:
+        flash("Select at least one list.", "error")
+        return redirect(target, 303)
+    selected = workspace_segments().filter(Segment.id.in_(ids)).order_by(Segment.id).with_for_update().all()
+    if len(selected) != len(ids) or any(item.dynamic for item in selected):
+        return "Choose manual lists from this workspace.", 400
+    existing = set(db.session.scalars(db.select(Membership.segment_id).where(
+        Membership.contact_id == contact.id, Membership.segment_id.in_(ids)
+    )))
+    for key in ids - existing:
+        db.session.add(Membership(segment_id=key, contact_id=contact.id))
+    db.session.commit()
+    flash("Contact added to selected lists." if ids - existing else "Contact already on selected lists.", "success")
+    return redirect(target, 303)
 
 
 @contacts_bp.post("/<contact_id>/lifecycle-status")
@@ -84,6 +123,12 @@ def update_lifecycle(contact_id):
     as_json = request.accept_mimetypes.best == "application/json"
     status = request.form.get("lifecycle_status")
     previous = contact.lifecycle_status
+    if contact.unsubscribed and status != "Inactive":
+        message = "Unsubscribed contacts must remain inactive."
+        if as_json:
+            return jsonify(message=message), 400
+        flash(message, "error")
+        return redirect(target, 303)
     if status == "Subscriber" and GlobalSuppression.matches(contact.email):
         message = "This address is on the global blacklist and cannot be a subscriber."
         if as_json:

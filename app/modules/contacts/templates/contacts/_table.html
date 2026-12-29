@@ -17,18 +17,36 @@
 </div>
 <div class="table-scroll"><table><thead><tr><th><input type="checkbox" data-select-page aria-label="Select all contacts on this page"></th><th></th>
 {% from 'partials/directory.html' import headers, location %}
-{{ headers([('first_name','Contact'),('points','Score Point'),('email','Email'),('email_status','Email status'),('company_name','Company'),('job_title','Job title'),
+{% macro list_link(id,name) %}
+  <a href="{{ url_for('segments.detail', segment_id=id) }}" title="{{ name }}">{{ name }}</a>
+{% endmacro %}
+{{ headers([('first_name','Contact'),('email_status','Email status'),('subscription_status','Subscription'),('points','Score Point'),('email','Email')], 'created_at',link) }}
+{% if contact_lists is defined %}<th scope="col">Lists</th>{% endif %}
+{{ headers([('company_name','Company'),('job_title','Job title'),
             ('location','Location'),('lifecycle_status','Lifecycle status'),('created_at','Created')], 'created_at',link) }}
-<th></th></tr></thead><tbody>{% for c in contacts %}<tr><td><input type="checkbox" name="contact_ids" value="{{ c.id }}" aria-label="Select {{ c.full_name or c.email }}"></td><td><button class="star-btn {{ 'active' if c.favorite }}" formaction="{{ url_for('contacts.favorite',contact_id=c.id) }}" formmethod="post"><i data-lucide="star"></i></button></td><td><a class="contact-cell profile-link" title="View contact" href="{{ url_for('contacts.detail',contact_id=c.id) }}"><span class="avatar contact-avatar">{{ c.initials }}</span><b>{{ c.full_name or c.email }}</b></a></td>
+<th></th></tr></thead><tbody>{% for c in contacts %}<tr><td><input type="checkbox" name="contact_ids" value="{{ c.id }}" aria-label="Select {{ c.full_name or c.email }}"></td><td><button class="star-btn {{ 'active' if c.favorite }}" formaction="{{ url_for('contacts.favorite',contact_id=c.id) }}" formmethod="post"><i data-lucide="star"></i></button></td><td><a class="contact-cell profile-link" title="View contact" href="{{ url_for('contacts.detail',contact_id=c.id) }}"><span class="avatar contact-avatar">{{ c.initials }}</span><b>{{ c.full_name or c.email }}</b></a><a class="sat-mark" data-pressure="{{c.id}}" href="/s/saturation/contacts?person={{c.id}}&q={{c.id}}">Pressure</a></td>
+{% for status in [c.email_status, c.subscription_status] %}
+  {% set label = (status or 'Unknown')|trim or 'Unknown' %}
+  <td><span class="status delivery-badge" data-status="{{ label|lower }}">{{ label }}</span></td>
+{% endfor %}
 <td><a class="contact-score" href="{{ url_for('contacts.detail',contact_id=c.id,_anchor='contact-points') }}" title="View or edit score">{{ (c.point_total or 0)|point_value }}</a></td>
 <td><div class="copy-cell"><span>{{ c.email }}</span><button type="button" onclick="copyText('{{ c.email }}')"><i data-lucide="copy"></i></button></div></td>
+{% if contact_lists is defined %}
 <td>
-  {% set status = c.email_status or 'Unknown' %}
-  <span class="status delivery-badge" data-status="{{ status|lower }}">{{ status }}</span>
-  {% if c.subscription_status == 'Blacklisted' and c.lifecycle_status != 'Blacklisted' %}
-    <span class="status status-blacklisted">Blacklisted</span>
-  {% endif %}
+  {% set lists = contact_lists.get(c.id, []) %}
+  <div class="contact-lists">
+    {% if lists %}
+      {{ list_link(*lists[0]) }}
+      {% if lists|length > 1 %}
+        <details>
+          <summary aria-label="Show more lists for {{ c.email }}">+{{ lists|length - 1 }}</summary>
+          {% for id,name in lists[1:] %}{{ list_link(id,name) }}{% endfor %}
+        </details>
+      {% endif %}
+    {% else %}—{% endif %}
+  </div>
 </td>
+{% endif %}
 <td>
   {% set domain = c.business_domain %}
   <div class="contact-cell">

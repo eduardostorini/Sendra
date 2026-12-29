@@ -16,6 +16,21 @@ def install(client):
     return re.search(r'data-site="([^"]+)"', page.text)[1]
 
 
+def test_monitor_https_behind_proxy(client):
+    page = client.get("/s/website-monitor", base_url="http://app.sendra.lat").text
+    assert 'src="https://app.sendra.lat/static/js/website-monitor.js"' in page
+    token = re.search(r'data-site="([^"]+)"', page)[1]
+    snippet = re.search(r'<pre id="wm-gtm"[^>]*>(.*?)</pre>', page, re.S)[1]
+    tracker = f"https://app.sendra.lat/static/js/website-monitor.js?site={token}"
+    assert snippet == f'&lt;script src="{tracker}"&gt;&lt;/script&gt;'
+    assert f'injectScript("{tracker}", data.gtmOnSuccess, data.gtmOnFailure);' in page
+    assert f'id="wm-permission" tabindex="0">{tracker}</pre>' in page
+    assert 'data-copy="wm-gtm"' in page
+    assert 'class="wm-warning"' not in page
+    local = client.get("/s/website-monitor", base_url="http://localhost:17483").text
+    assert 'src="http://localhost:17483/static/js/website-monitor.js"' in local
+
+
 def visit(client, site, browser, **extra):
     payload = dict(visitor=browser, id=str(uuid.uuid4()), event="view", title="Example page",
                    url="https://shop.example.org/pricing?secret=private#cart", visible=True,
@@ -23,6 +38,31 @@ def visit(client, site, browser, **extra):
     return client.post(f"/website/{site}/view", content_type="text/plain",
                        headers={"Origin":"https://shop.example.org", "X-Geo-City":"Spoofed"},
                        data=json.dumps({**payload, **extra}))
+
+
+def test_monitor_overview(client):
+    token = install(client)
+    visitor = str(uuid.uuid4())
+    for _ in range(61):
+        assert visit(client, token, visitor, device="Mobile", source="Newsletter").status_code == 204
+    assert visit(client, token, str(uuid.uuid4()), device="Desktop").status_code == 204
+    with client.application.app_context():
+        older = PageView.query.order_by(PageView.created_at).first()
+        older.created_at = utcnow() - timedelta(days=3)
+        older.details = dict(older.details, city="Curitiba", country="BR")
+        db.session.commit()
+    url = "/s/website-monitor/overview"
+    page = client.get(url).text
+    assert "Curitiba" not in page and "Time zone · America/Sao Paulo" in page
+    assert "Newsletter" in page and "search.test" in page and "secret" not in page
+    assert "Mobile" in page and "Desktop" in page
+    assert "60 · 98.4%" in page and "61 views" in page
+    assert page.count('class="wm-slot"') == 24
+    week = client.get(url + "?period=7d").text
+    assert "Curitiba, BR" in week and week.count('class="wm-slot"') == 7
+    assert "62 views" not in week and "61 · 98.4%" in week
+    assert client.get(url + "?period=30d").text.count('class="wm-slot"') == 30
+    assert "Time zone · America/Sao Paulo" in client.get("/s/website-monitor").text
 
 
 def test_monitor_installation_and_presence(client):

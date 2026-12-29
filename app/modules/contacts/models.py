@@ -2,7 +2,7 @@ import enum
 import uuid
 from urllib.parse import urlsplit
 from datetime import datetime, timezone
-from sqlalchemy import Index, UniqueConstraint
+from sqlalchemy import Index, UniqueConstraint, event
 from app.extensions import db, workspace_key
 
 
@@ -42,6 +42,10 @@ class Contact(db.Model):
     __table_args__ = (UniqueConstraint("workspace_id", "email", name="uq_contacts_workspace_email"), Index("ix_contacts_name", "first_name", "last_name"))
 
     @property
+    def unsubscribed(self):
+        return self.subscription_status in ("Unsubscribed", "Manually Unsubscribed")
+
+    @property
     def full_name(self): return f"{self.first_name or ''} {self.last_name or ''}".strip() or self.email
 
     @property
@@ -63,6 +67,13 @@ class Contact(db.Model):
 
     @property
     def initials(self): return "".join(x[0] for x in [self.first_name, self.last_name] if x)[:2].upper() or (self.email or "")[:1].upper()
+
+
+@event.listens_for(Contact, "before_insert")
+@event.listens_for(Contact, "before_update")
+def enforce_inactive_lifecycle(mapper, connection, contact):
+    if contact.unsubscribed:
+        contact.lifecycle_status = "Inactive"
 
 
 class Workspace(db.Model):

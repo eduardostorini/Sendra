@@ -92,7 +92,7 @@
           {% endfor %}
         </dl>
       {% else %}
-        <p>{{ {'sending-domains':'No sender domains in your email drafts or drip account.', 'background-jobs':'No background jobs recorded.', 'queues':'No jobs in the workspace queue.', 'system-logs':'No points runs recorded.', 'audit-logs':'No contact activity recorded.'}.get(section, 'No records.') }}</p>
+        <p>{{ {'background-jobs':'No background jobs recorded.', 'queues':'No jobs in the workspace queue.', 'system-logs':'No points runs recorded.', 'audit-logs':'No contact activity recorded.'}.get(section, 'No records.') }}</p>
       {% endif %}
       {% if section=='localization' %}
         <form class="pref-form timezone-form" method="post" action="{{ url_for('save_localization') }}">
@@ -122,7 +122,7 @@
       {% endif %}
       {% set shortcuts = {
           'data-management':('/s/contacts?tab=imports','Import history'),
-          'sending-domains':('/s/campaigns','View campaigns'), 'cron-jobs':('/s/drip-campaign','View sequences'),
+          'cron-jobs':('/s/drip-campaign','View sequences'),
           'system-logs':('/s/points?tab=runs','View points runs'), 'audit-logs':('/s/contacts','View contacts')
       } %}
       {% if section in shortcuts %}

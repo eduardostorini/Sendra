@@ -1,0 +1,182 @@
+{% extends 'layouts/base.html' %}
+{% macro hidden() %}
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="page" value="{{ page }}"><input type="hidden" name="workspace" value="{{ workspace }}">
+{% endmacro %}
+{% macro post(key,label,icon='',primary=false,id='',extra='') %}
+<form method="post" action="{{ base }}/action/{{ key }}" class="{{ 'dv-scan' if key=='scan' }}" {{ extra|safe }}>{{ hidden() }}
+{% if id %}<input type="hidden" name="id" value="{{ id }}">{% endif %}
+<button class="dv-btn {{ 'primary' if primary }}">{% if icon %}<i data-lucide="{{ icon }}"></i>{% endif %}{{ label }}</button></form>
+{% endmacro %}
+{% macro plot(id,title,height=238,note='Adicione um ativo ou sincronize seus envios para gerar este gráfico.') %}
+<section class="dv-panel"><h3>{{ title }}</h3><div class="dv-chart" id="dv-{{ id }}" style="height:{{ height }}px"><p class="dv-empty">{{ note }}</p></div></section>
+{% endmacro %}
+{% macro upload(action,label,accept) %}
+<form method="post" action="{{ base }}/action/{{ action }}" enctype="multipart/form-data" class="dv-actions">
+{{ hidden() }}<input aria-label="{{ label }}" name="file" type="file" accept="{{ accept }}" required><button class="dv-btn">{{ label }}</button></form>
+{% endmacro %}
+{% macro grid(title,ident,headers,empty="Sem registros neste período. Confira os filtros ou faça uma verificação.") %}
+<section class="dv-panel min-w-0" data-grid="{{ ident }}">
+<header><h3>{{ title }}</h3><div class="dv-actions"><input type="search" placeholder="Pesquisar…" aria-label="Pesquisar {{ title }}"><select aria-label="Filtrar por valor"><option value="">Todos</option></select></div></header>
+<div class="dv-scroll"><table><thead><tr>{% for h in headers.split('|') %}<th scope="col"><button type="button">{{ h }} <span>↕</span></button></th>{% endfor %}</tr></thead><tbody></tbody></table></div>
+<p class="dv-empty">{{ empty }}</p><footer><small></small><button class="dv-btn" aria-label="Anterior">‹</button><button class="dv-btn" aria-label="Próxima">›</button></footer>
+</section>
+{% endmacro %}
+{% macro senders_select() %}
+<label>Remetente<select name="sender"><option value="">Selecione uma conta</option>{% for a in senders %}<option value="{{ a.id }}" {% if a.id==config.sender %}selected{% endif %}>{{ a.address }}</option>{% endfor %}</select></label>
+{% endmacro %}
+{% set base='/s/deliverability' %}
+{% set domain_table=grid("Autenticação de domínios","domain","Domínio|SPF|DKIM|DMARC|MX|PTR|TLS|Score|Última análise","Adicione um domínio ou sincronize os remetentes das campanhas deste workspace.") %}
+{% set ip_table=grid("Reputação dos IPs","ip","Endereço IP|País|Organização|PTR|Blacklists|Score|Envios|Bounces|Aceite|Spam|ASN|Rede CIDR|Servidor|Última verificação","Cadastre os IPs de saída. O endereço de acesso ao SMTP pode diferir do IP de envio.") %}
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static',filename='css/delivery.css',v='delivery2') }}">
+<div class="dv" id="dv" data-page="{{ page }}" data-workspace="{{ workspace }}" data-run="{{ run.id if run and not run.finished else '' }}">
+<aside class="dv-menu" aria-label="Entregabilidade">
+<button type="button" class="dv-btn dv-nav-toggle" aria-expanded="false" aria-controls="dv-sections"><i data-lucide="shield-check"></i> {{ pages[page][0] }} <i data-lucide="chevron-down"></i></button>
+<nav class="dv-nav" id="dv-sections">
+{% for key, pair in pages.items() %}<a {% if page==key %}aria-current="page"{% endif %} href="{{ base }}/{{ key }}{{ '?'+request.query_string.decode() if request.query_string else '' }}"  class="{{ 'here' if page==key }}"><i data-lucide="{{ pair[1] }}"></i>{{ pair[0] }}</a>{% endfor %}
+</nav></aside>
+<div class="dv-body">
+<header class="dv-top">
+  <div><h1>{{ 'Entregabilidade' if page=='overview' else pages[page][0] }}</h1>
+  <small><i data-lucide="clock-3"></i> {{ 'Última verificação · '+data.last.strftime('%d/%m/%Y às %H:%M UTC') if data.last else 'Aguardando a primeira verificação' }}</small></div>
+  <div class="dv-actions"><details class="dv-export"><summary class="dv-btn"><i data-lucide="download"></i>Exportar</summary>
+    <div>{% for fmt in ('pdf','csv','xlsx') %}<a href="{{ base }}/export/{{ fmt }}?{{ request.args|urlencode }}">{{ fmt|upper }}</a>{% endfor %}</div></details>
+    {% if admin %}<button type="button" class="dv-btn" data-add><i data-lucide="plus"></i>Adicionar domínio ou IP</button>{% endif %}
+    {{ post('scan','Verificar agora','refresh-cw',true) }}
+  </div>
+</header>
+{% if monitor and monitor.paused %}<div class="dv-banner">Campanhas, sequências e envios de automação suspensos por alerta crítico. {% if admin %}{{ post('resume','Retomar envios') }}{% endif %}</div>{% endif %}
+<form class="dv-filters" method="get" action="{{ base }}/{{ page }}">
+{% for key,label in [('domain','Domínios'),('server','Servidores SMTP'),('ip','IPs')] %}
+<label><select aria-label="{{ label }}" name="{{ key }}"><option value="">{{ label }}</option>
+{% for value in data.options[key] %}<option {% if request.args.get(key)==value %}selected{% endif %}>{{ value }}</option>{% endfor %}</select></label>{% endfor %}
+<select aria-label="Período" name="days">{% for number in [1,7,15,30,60,90,'custom'] %}<option value="{{ number }}" {% if request.args.get('days','30')==number|string %}selected{% endif %}>{{ 'Personalizado' if number=='custom' else 'Últimas 24 horas' if number==1 else 'Últimos '+number|string+' dias' }}</option>{% endfor %}</select>
+{% for key in ('start','end') %}<input aria-label="{{ key }}" type="date" name="{{ key }}" value="{{ request.args.get(key,'') }}" hidden>{% endfor %}
+<button class="dv-btn" title="Aplicar filtros"><i data-lucide="sliders-horizontal"></i>Filtrar</button>
+{% if request.args %}<a href="{{ base }}/{{ page }}">Limpar</a>{% endif %}
+</form>
+<section id="dv-progress" hidden class="dv-panel" role="status"><header><h3></h3><small></small></header><progress max="100"></progress><pre></pre></section>
+{% if not data.rows and page=='overview' %}
+<div class="dv-start"><i data-lucide="shield-check"></i><div><b>Comece pelos remetentes deste workspace</b><p>Sincronize os domínios das campanhas ou adicione um domínio e seus seletores DKIM.</p></div>
+{% if admin %}{{ post('discover','Sincronizar remetentes','refresh-cw') }}{% endif %}</div>{% endif %}
+{% if page in ['overview','reputation'] %}
+<div class="dv-cards">
+{% for item in data.cards %}
+<section class="dv-panel" aria-label="{{ item.label }}" data-metric="{{ loop.index0 }}"><span>{{ item.label }}</span><div><strong>{{ item.value }}</strong><div class="spark" data-idx="{{ loop.index0 }}"></div></div>
+<small>{{ '%+g'|format(item.delta) ~ ' vs. período anterior' if item.delta!=none else 'Sem comparação' }}</small></section>{% endfor %}
+</div>
+<div class="dv-pair score">
+<section class="dv-panel"><h3>Score de entregabilidade</h3>
+<div class="dv-ring" style="--score:{{ data.health.points or 0 }}%;--tone:{{ data.health.color }}"><div><strong>{{ data.health.points if data.health.points!=none else '—' }}</strong><span>{{ data.health.label }}</span></div></div>
+<b>Cobertura de {{ data.health.coverage }}%</b><progress max="100" value="{{ data.health.coverage }}"></progress>
+<p>Métrica interna do Sendra. {{ 'Resultado incompleto. ' if data.health.coverage<100 }}O score não garante entrega na caixa de entrada.</p>
+<button type="button" class="dv-link" id="dv-explain">Detalhar pontuação <i data-lucide="arrow-up-right"></i></button></section>
+{{ plot('volume','Evolução dos envios',300,'As séries aparecem com os envios registrados. A confirmação de aceite depende do provedor.') }}</div>
+<p class="dv-caption">A taxa de entrega corresponde ao aceite confirmado pelo servidor destinatário. Consulte o Inbox Placement para saber em qual pasta a mensagem chegou. Sem confirmação, o Sendra mostra um traço. Consultas de blacklist concluídas nos IPs: {{ data.health.blacklist_coverage }}.</p>
+<div class="dv-pair wide"><section class="dv-panel"><h3>Localização dos IPs</h3><div id="dv-map"><p class="dv-empty">Cadastre um IP e configure as bases GeoLite2 para visualizar a localização aproximada.</p></div></section>
+{{ plot('lists','Situação das blacklists',260,'Nenhum resultado de blacklist disponível.') }}</div>
+{{ domain_table }}
+<div class="dv-pair">{{ plot('providers','Entregabilidade por provedor') }}{{ plot('reasons','Motivos de bounce') }}</div>
+{{ ip_table }}
+<div class="dv-pair wide">{{ grid('Recomendações prioritárias','top','Prioridade|Alvo|Problema|Detalhes') }}{{ grid('Alertas recentes','latest','Data|Ocorrência|Ação','Nenhum alerta no período.') }}</div>
+{{ plot('scores','Score e listagens ao longo do tempo',226,'Execute uma verificação para iniciar o histórico.') }}
+<p>As taxas usam os envios do período. O aceite pelo destinatário exige confirmação do provedor. Um traço indica ausência de evidência. Horários em UTC.</p>
+{% if page=='reputation' %}
+<section class="dv-panel"><h3>Google Postmaster Tools</h3>
+<p>Dados diários do Gmail para domínios verificados. As taxas do provedor têm amostras e denominadores próprios.</p>
+{% if admin and config.get("postmaster") %}
+<form method="post" action="{{ base }}/action/postmaster" class="dv-actions">{{ hidden() }}
+<select name="id" required aria-label="Domínio verificado"><option value="">Selecione o domínio</option>{% for a in data.rows if a.kind=="domain" %}<option value="{{ a.id }}">{{ a.name }}</option>{% endfor %}</select>
+<button class="dv-btn">Consultar últimos 30 dias</button></form>
+{% else %}<p>Solicite um token OAuth de leitura do Postmaster ao administrador do domínio e configure-o neste workspace.</p>{% endif %}</section>
+{{ grid('Google Postmaster · sinais diários','postmaster','Data|Domínio|Spam reportado|SPF|DKIM|DMARC','Selecione um domínio verificado e consulte os dados do Google. Domínios de baixo volume podem não ter estatísticas.') }}
+{% if admin %}<section class="dv-panel"><h3>Microsoft SNDS</h3><p>Importe o arquivo normalizado do operador dos IPs monitorados. Use as colunas ip, date (AAAA-MM-DD), volume, complaints e reputation.</p>{{ upload('network','Importar CSV','.csv') }}</section>{% endif %}
+{{ grid('Microsoft SNDS · sinais por IP','network-report','Data|IP|Volume|Reclamações|Reputação','Importe o relatório SNDS dos IPs autorizados.') }}
+<div class="dv-pair">{{ plot('countries','IPs por país') }}{{ plot('spam','Reclamações de spam') }}</div>
+{{ grid('Desempenho por provedor','providers','Provedor|Enviados|Aceitos|Bounces|Aceite|Spam') }}
+{{ plot('assets','Evolução por domínio e IP') }}
+{{ plot('listing-trend','Situação nas listas por dia',245,'Verifique um ativo com uma fonte autorizada para medir a evolução.') }}
+{% endif %}
+{% elif page in ('dns','domains','smtp','ips') %}
+{% if admin %}<div class="dv-actions">{{ post('discover','Sincronizar remetentes','refresh-cw') }}<p>Selecione uma linha para ver os registros e orientações.</p></div>{% endif %}
+{% if page in ('domains','dns') %}{{ domain_table }}
+{% if admin %}
+<section class="dv-panel"><h3>Validar cabeçalhos e assinatura DKIM</h3>
+<p>Use a mensagem original recebida em formato EML. A consulta usa os seletores da assinatura. Apenas o resultado é salvo no histórico.</p>
+<form method="post" action="{{ base }}/action/sample" enctype="multipart/form-data" class="dv-actions">{{ hidden() }}
+<select name="id" required><option value="">Selecione o domínio</option>{% for a in data.rows if a.kind=="domain" %}<option value="{{ a.id }}">{{ a.name }}</option>{% endfor %}</select>
+<input type="file" name="file" accept=".eml" required><button class="dv-btn">Validar mensagem</button></form></section>
+{% endif %}
+<div class="dv-pair">{{ plot('dns','Falhas e avisos por registro') }}{{ plot('auth','Autenticação dos domínios') }}</div>
+{{ grid('Verificações DNS','dns','Ativo|Verificação|Estado|Valor encontrado|Valor esperado|Corrigir') }}
+{% elif page=='ips' %}{{ ip_table }}<div class="dv-pair"><section class="dv-panel"><h3>Distribuição geográfica</h3><div id="dv-map"><p class="dv-empty">Configure as bases GeoLite2 City e ASN e verifique os IPs.</p></div></section>{{ plot('countries','IPs por país') }}</div>
+{% else %}{{ grid('Monitoramento SMTP','smtp','Servidor|Porta|EHLO|TLS|IPs resolvidos|Score|Envios|Última consulta') }}
+{{ grid('Desempenho por servidor','servers','Servidor|Enviados|Aceitos|Bounces|Aceite|Spam') }}
+<div class="dv-pair">{{ plot('servers','Envios por servidor') }}{{ plot('hours','Volume de envio por hora') }}</div>
+{% endif %}
+{% elif page=='blacklists' %}
+<p class="dv-source-info">DNS indisponível, limite de consultas e acesso recusado ficam fora dos resultados limpos. A primeira detecção é a data da observação pelo Sendra.</p>
+<div class="dv-pair">{{ plot('lists','Resultados das consultas') }}{{ plot('blocked','Bloqueios por servidor') }}</div>
+{{ grid('Listas de bloqueio','lists','IP ou domínio|Fonte|Estado|Severidade|Motivo e retorno|Verificação|Primeira detecção|Escopo|Ação') }}
+<section class="dv-panel"><h3>Fontes e condições de uso</h3><p>Consultas dependem de autorização e licença. Sem resposta válida, o resultado fica indisponível.</p>
+<div class="dv-scroll"><table><thead><tr><th>Fonte</th><th>Escopo</th><th>Condição</th></tr></thead><tbody>{% for name,kind,url,condition in sources %}<tr><td>{% if url %}<a href="{{ url }}" target="_blank" rel="noreferrer">{{ name }} ↗</a>{% else %}{{ name }}{% endif %}</td><td>{{ kind }}</td><td>{{ 'Configurada' if loop.index<=2 and config.dqs else 'Desativada · '+condition }}</td></tr>{% endfor %}</tbody></table></div></section>
+{{ grid('Entradas e saídas por fonte','list-history','Data|Ativo|Fonte|Movimento|Códigos e histórico|Detalhes') }}
+{% elif page=='bounces' %}
+<p class="dv-caption">Clique numa ocorrência para ver o diagnóstico e a resposta original. A coluna de IP é preenchida apenas quando o provedor confirma a origem do envio.</p>
+<div class="dv-pair">{{ plot('reasons','Motivos de devolução') }}{{ plot('heat','Falhas por hora e dia da semana') }}</div>
+{{ grid('Diagnóstico SMTP','errors','Código|Motivo|Ocorrências|Tipo|IP|Domínio|Provedor|Campanha|Servidor|Resposta original|Recomendação|Gravidade') }}
+<div class="dv-pair">{{ plot('hours','Envios por hora') }}{{ plot('spam','Denúncias por período') }}</div>
+{% elif page=='inbox' %}
+<section class="dv-panel"><h3>Do envio à pasta de destino</h3><p>O aceite do provedor registra a submissão. A pasta só é confirmada após a leitura IMAP em uma caixa autorizada. O IP observado é obtido do cabeçalho de transporte quando o provedor o expõe.</p></section>
+<div class="dv-pair"><section class="dv-panel"><h3>Teste de posicionamento</h3>
+<p>O teste envia uma mensagem identificada e verifica a pasta por IMAP. Aceite SMTP e localização na caixa são etapas distintas.</p>
+{% if admin and senders %}
+<form method="post" action="{{ base }}/action/seed" class="dv-stack">{{ hidden() }}{{ senders_select() }}
+{% for a in senders if a.mail_settings.imap_host %}<label><input type="checkbox" name="boxes" value="{{ a.id }}"> {{ a.address }}</label>{% else %}<p>Conecte uma caixa IMAP usada neste workspace.</p>{% endfor %}
+<label><input type="checkbox" name="authorized" required> Tenho autorização para testar essas caixas.</label>
+<button class="dv-btn primary">Enviar teste</button></form>
+{% else %}<a href="/s/settings/email-accounts">Associe uma conta com IMAP a uma campanha do workspace.</a>{% endif %}
+</section>{{ plot('inbox','Pasta de destino',260,'Envie um teste e aguarde a leitura IMAP.') }}</div>
+{% if admin %}{{ post('refresh','Consultar caixas','refresh-cw') }}{% endif %}
+{{ grid('Testes por caixa','inbox','Data|Provedor|Caixa|Domínio|IP observado|Servidor|Envio ao provedor|Pasta confirmada') }}
+{% elif page=='dmarc' %}
+<section class="dv-panel"><h3>Importar relatório agregado</h3><p>Envie o XML do provedor ou um ZIP com um XML de até 4 MB do domínio cadastrado.</p>{% if admin %}{{ upload('dmarc','Importar relatório','.xml,.zip') }}{% endif %}</section>
+<div class="dv-pair">{{ plot('authReport','Alinhamento SPF e DKIM') }}{{ plot('policy','Disposição das mensagens') }}</div>
+{{ grid('Origem e autenticação','dmarc','Emissor|Domínio|IP|Mensagens|SPF|DKIM|Política|Início|Fim|Relatório') }}
+{% elif page in ('alerts','history') %}
+{{ grid(pages[page][0],page,'Data|Tipo|Evento|Dados|Ação') }}
+{% if page=='history' %}{{ plot('scores','Histórico do score e das listagens') }}{{ grid('Auditoria das verificações','runs','Data|Estado|Processados|Tempo|Registro das etapas') }}{% endif %}
+{% elif page=='recommendations' %}
+{{ grid('Recomendações de melhoria','issues','Prioridade|Ativo|Problema|Impacto|Ver como resolver|Verificar novamente') }}
+{% endif %}
+</div>
+<dialog id="dv-form"><header><h2>Adicionar ativo</h2><button class="dv-btn" aria-label="Fechar" data-close>×</button></header>
+<form method="post" action="{{ base }}/action/asset" class="dv-stack">{{ hidden() }}<input type="hidden" name="id">
+<label>Tipo<select name="kind"><option value="domain">Domínio</option><option value="ip">Endereço IP</option><option value="smtp">Servidor SMTP</option></select></label>
+<label>Domínio, IP ou servidor<input name="name" required placeholder="empresa.com.br" autocomplete="off"></label>
+<div class="dv-fields">
+<label data-kinds="domain">Seletores DKIM<input name="selectors" placeholder="s1, s2"></label>
+<label data-kinds="domain">IP de saída<input name="ip" placeholder="IPv4 ou IPv6"></label>
+<label data-kinds="domain">Return-Path<input name="return_path" placeholder="bounce.empresa.com.br"></label>
+<label data-kinds="domain">Rastreamento<input name="tracking" placeholder="links.empresa.com.br"></label>
+<label data-kinds="smtp ip">Domínio relacionado<input name="domain"></label>
+<label data-kinds="domain ip">Servidor SMTP<input name="server"></label>
+<label data-kinds="domain smtp">Porta SMTP<select name="port"><option>587</option><option>465</option><option>25</option></select></label>
+</div>
+<label data-kinds="domain smtp"><input type="checkbox" name="authorized"> Autorizo a verificação SMTP e TLS do servidor vinculado à conta deste workspace.</label>
+<p>Apenas endereços públicos. Os campos de associação são opcionais. A consulta SMTP usa EHLO e TLS.</p><button class="dv-btn primary">Salvar ativo</button></form></dialog>
+<dialog id="dv-detail"><header><h2>Detalhes</h2><button class="dv-btn" aria-label="Fechar" data-close>×</button></header><div class="dv-stack"></div></dialog>
+<template id="dv-tools"><div class="dv-actions">{{ post('scan','Verificar novamente','refresh-cw') }}
+{% if admin %}<button class="dv-btn" data-edit>Editar</button>{{ post('delete','Remover','trash-2',false,'','onsubmit="return confirm(\'Remover do monitoramento?\')"') }}{% endif %}</div></template>
+<div id="dv-toast" role="status" hidden></div>
+<script type="application/json" id="dv-data">{{ data|tojson }}</script>
+</div>
+{% endblock %}
+{% block scripts %}
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet.markercluster@1.5.3/dist/MarkerCluster.css">
+<script defer src="https://cdn.jsdelivr.net/npm/echarts@5.6.0/dist/echarts.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+<script defer src="{{ url_for('static', filename='js/delivery.js', v='delivery2') }}"></script>
+{% endblock %}

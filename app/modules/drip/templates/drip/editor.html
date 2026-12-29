@@ -2,9 +2,15 @@
 {% block content %}
 <link rel="stylesheet" href="{{ url_for('static',filename='css/drip.css') }}">
 <script id="drip-data" type="application/json">{{ data|tojson }}</script>
+<style>
+#drip .dr-start {display:grid;gap:6px;margin:14px 0;font-weight:600}
+#drip .dr-start input{padding:10px 12px;border:1px solid var(--line);border-radius:8px;color:inherit;background:var(--card)}
+#drip .dr-start small {font-weight:400;color:var(--muted)}
+</style>
 <div id="drip" x-data="dripEditor()" x-cloak data-url="{{ url_for('drip.editor') }}">
   <header class="dr-head">
     <div>
+      <a class="dr-back" href="{{ url_for('drip.editor') }}">← All drip campaigns</a>
       <h1>Drip Campaign</h1>
       <select aria-label="Open campaign" :value="item.id || ''" @change="openItem($event.target)" :disabled="busy">
         <option value="">New campaign</option>
@@ -15,6 +21,9 @@
     </div>
     <div class="dr-actions">
       <span class="dr-status" x-text="dirty ? 'Unsaved' : item.status"></span>
+      <a class="btn" x-show="item.id && item.status!=='Draft'" :href="$root.dataset.url+'/queue?sequence='+item.id">
+        <i data-lucide="calendar-clock"></i>Sending queue
+      </a>
       <button class="btn" x-show="editable" type="submit" form="dr-editor" :disabled="busy"><i data-lucide="save"></i>Save draft</button>
       <button class="btn primary" x-show="item.status!=='Completed'" :disabled="busy" @click="review()">
         <i data-lucide="power"></i><span x-text="item.status==='Active'?'Pause':item.status==='Paused'?'Resume':'Activate'"></span>
@@ -36,7 +45,7 @@
       <a x-show="!lists.length" href="/s/segments">Create a contact list</a>
       <div class="dr-account">
         <div class="dr-title"><i data-lucide="mail"></i><b>Sending account</b>
-          <small x-text="smtp ? 'Workspace SMTP' : 'SMTP not configured'"></small>
+          <small x-text="account.host || (smtp ? 'Workspace SMTP' : 'SMTP not configured')"></small>
         </div>
         <label>From
           <select x-model.number="item.account_id" required>
@@ -100,6 +109,12 @@
     </section>
   </form>
   <dialog x-ref="confirm" aria-labelledby="dr-confirm-title">
+    <label x-show="item.status==='Draft'" class="dr-start">
+      First send · local time
+      <input id="drip-start" type="datetime-local" aria-label="First send in local time">
+      <small>Leave blank to start as soon as the sender is available.</small>
+    </label>
+    <div x-show="item.status==='Draft'" id="drip-impact" data-impact></div>
     <h2 id="dr-confirm-title" x-text="item.status==='Active'?'Pause campaign?':'Activate campaign?'"></h2>
     <p x-text="item.name"></p>
     <p x-text="listName+' · '+item.steps.length+' emails · '+account.daily_limit+' per day'"></p>
@@ -112,4 +127,4 @@
   </dialog>
 </div>
 {% endblock %}
-{% block scripts %}<script src="{{ url_for('static',filename='js/drip.js',v='replies') }}"></script>{% endblock %}
+{% block scripts %}<script src="{{ url_for('static',filename='js/drip.js',v='scheduled-activation-1') }}"></script>{% endblock %}

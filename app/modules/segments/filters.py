@@ -1,17 +1,21 @@
 """Translate a validated list of segment conditions into one SQL query."""
 
+import json
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
-from sqlalchemy import Numeric, String, and_, cast, exists, func, or_, select
+from sqlalchemy import Numeric, String, and_, cast, exists, func, literal, or_, select
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 
 from app.extensions import db, workspace_key
 from app.modules.companies.routes import company_members
+from app.modules.contacts.company_sync import workspace_domains
 from app.modules.contacts.models import Contact, ContactActivity, Tag
 from .models import Membership, Segment, SegmentAttributes
 
 CONTACT = {
     "first_name": "First Name", "last_name": "Last Name", "email": "Email",
+    "non_free_email": "Não Email Gratuitos",
     "email_domain": "Email Domain", "email_status": "Email Status", "phone": "Phone",
     "mobile_phone": "Mobile", "address": "Address Line 1", "city": "City", "country": "Country",
     "state": "State", "postal_code": "Zip Code", "linkedin": "LinkedIn", "instagram": "Instagram",
@@ -63,7 +67,7 @@ EVENT_KEYS = {"asset_download": "asset", "email_read": "email", "email_sent": "e
               "visit": "url", "landing": "url", "page_title": "title"}
 DATES = {"created_at", "updated_at", "last_active", "identified", "attribution_date"}
 NUMBERS = {"points", "annual_revenue", "employee_count", "sessions", "reads", "visits"}
-FLAGS = {"bounced", "unsubscribed", "sms_bounced", "sms_unsubscribed", "manual_email",
+FLAGS = {"non_free_email", "bounced", "unsubscribed", "sms_bounced", "sms_unsubscribed", "manual_email",
          "manual_sms", "click", "email_clicked", "sms_clicked", "push_sent"}
 BEHAVIOR = {key: label for key, (label, _) in EVENTS.items()}
 for key in ("email_clicked", "sms_clicked", "email_read", "email_sent", "visit"):
@@ -110,7 +114,7 @@ def attribute_value(key, value):
     return value
 
 
-def validate_rules(rules):
+def validate_rules(rules, workspace_id=None):
     if len(rules) > 20:
         raise ValueError("Use up to 20 filters.")
     for rule in rules:
@@ -125,7 +129,7 @@ def validate_rules(rules):
         if key == "segment":
             if not value.isascii() or not value.isdigit() or len(value) > 9:
                 raise ValueError("Choose a manual segment for membership.")
-            source = Segment.query.filter_by(workspace_id=workspace_key(), id=int(value)).first()
+            source = Segment.query.filter_by(workspace_id=workspace_id or workspace_key(), id=int(value)).first()
             if not source or source.dynamic:
                 raise ValueError("Choose a manual segment for membership.")
             rule["value"] = str(source.id)
@@ -181,11 +185,41 @@ def activity_match(rule):
     return exists().where(*criteria, compare(value, rule))
 
 
+def email_domain():
+    if db.engine.dialect.name == "postgresql":
+        return func.split_part(Contact.email, "@", 2)
+    return func.substr(Contact.email, func.instr(Contact.email, "@") + 1)
+
+
+def non_free_email(workspace_id, operator):
+    domains = workspace_domains(workspace_id)
+    email = func.trim(Contact.email)
+    domain = func.lower(func.rtrim(email_domain(), "."))
+    valid = and_(email.like("_%@_%._%"), ~email.like("%@%@%"), ~email.like("% %"),
+                 ~domain.like(".%"), ~domain.like("%..%"), domain.like("_%._%"))
+    if db.engine.dialect.name == "postgresql":
+        # Look up only complete DNS suffixes in one indexed JSONB object.
+        providers = literal(dict.fromkeys(domains, True), type_=JSONB)
+        labels = func.string_to_array(domain, ".", type_=ARRAY(String))
+        last = func.cardinality(labels)
+        positions = func.generate_series(1, last - 1).table_valued("pos").render_derived()
+        suffix = func.array_to_string(labels[positions.c.pos:last], ".")
+        free = select(1).select_from(positions).where(
+            func.jsonb_exists(providers, suffix)
+        ).correlate(Contact).exists()
+    else:
+        providers = func.json_each(json.dumps(sorted(domains))).table_valued("value")
+        free = select(1).select_from(providers).where(or_(
+            domain == providers.c.value, domain.endswith("." + providers.c.value)
+        )).correlate(Contact).exists()
+    return and_(valid, ~free if operator == "is true" else free)
+
+
 def matching_contacts(segment):
     query = select(Contact.id).where(Contact.workspace_id == segment.workspace_id, Contact.deleted_at.is_(None))
     predicates = []
     rules = segment.rules
-    validate_rules(rules)
+    validate_rules(rules, segment.workspace_id)
     keys = {rule["field"] for rule in rules}
     if keys.intersection(IMPORT_FIELDS):
         query = query.outerjoin(SegmentAttributes, SegmentAttributes.contact_id == Contact.id)
@@ -193,7 +227,7 @@ def matching_contacts(segment):
     # attributes used by this rule set, once per company, instead of once per row.
     company_fields = keys.intersection(COMPANY | BUSINESS)
     if company_fields:
-        members = company_members()
+        members = company_members(workspace_id=segment.workspace_id)
         m = members.c
         fields = {
             "company_name": func.coalesce(func.min(m.name), func.max(m.domain)),
@@ -218,6 +252,9 @@ def matching_contacts(segment):
             member = exists().where(Membership.contact_id == Contact.id, Membership.segment_id == int(rule["value"]))
             predicates.append(member if rule["operator"] == "is in" else ~member)
             continue
+        if key == "non_free_email":
+            predicates.append(non_free_email(segment.workspace_id, rule["operator"]))
+            continue
         if key == "tags":
             op = rule["operator"]
             if op in ("is empty", "is not empty"):
@@ -234,10 +271,7 @@ def matching_contacts(segment):
         if key in company_fields:
             column = companies.c[key]
         elif key == "email_domain":
-            if db.engine.dialect.name == "postgresql":
-                column = func.split_part(Contact.email, "@", 2)
-            else:
-                column = func.substr(Contact.email, func.instr(Contact.email, "@") + 1)
+            column = email_domain()
         elif key == "bounced":
             column = Contact.email_status == "Bounced"
         elif key == "unsubscribed":

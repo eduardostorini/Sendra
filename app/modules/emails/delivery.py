@@ -1,9 +1,15 @@
 import hashlib
+from datetime import timedelta
+from app.queue_data import now, record, QueueEvent
 import uuid
+
+from app.saturation import SaturationService, apply_queue_decision
+from ..deliverability import telemetry
 
 from celery import shared_task
 from flask import current_app, jsonify
-from sqlalchemy import select
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 
 from app.extensions import db, workspace_key
 from ..contacts.models import Contact, ContactActivity, GlobalSuppression
@@ -11,6 +17,7 @@ from ..contacts.custom_fields import definitions
 from ..points.tasks import send_smtp
 from ..segments.models import Membership, Segment, SegmentAttributes
 from .message import message_file
+from .mailbox import configured, deliver_via, find_account
 from .models import CampaignDelivery, EmailDraft
 
 
@@ -18,7 +25,7 @@ def available_lists():
     return Segment.query.filter_by(workspace_id=workspace_key(), status="Ready").order_by(Segment.name)
 
 
-def audience(draft, segment):
+def audience(draft, segment, group_id):
     suppressed = GlobalSuppression.suppresses_contact()
     query = select(Contact.id, Contact.email).join(
         Membership, Membership.contact_id == Contact.id
@@ -37,97 +44,247 @@ def audience(draft, segment):
     )
     if not draft.include_unsubscribed:
         query = query.where(Contact.subscription_status.notin_(["Unsubscribed", "Manually Unsubscribed"]))
-    return db.session.execute(query.order_by(Contact.id)).all()
+    query = query.order_by(Contact.id)
+    if not group_id:
+        return db.session.execute(query).all(), 0
+
+    # Compare the address used at send time, even if its contact has since changed.
+    reserved = select(CampaignDelivery.contact_id).where(
+        CampaignDelivery.send_group_id == group_id,
+        CampaignDelivery.status.notin_(("Failed", "Cancelled")),
+        func.lower(func.trim(CampaignDelivery.address)) == func.lower(func.trim(Contact.email)),
+    ).exists()
+    recipients = []
+    seen = set()
+    skipped = 0
+    for key, address, used in db.session.execute(query.add_columns(reserved)):
+        normalized = address.strip().lower()
+        if used or normalized in seen:
+            skipped += 1
+        else:
+            seen.add(normalized)
+            recipients.append((key, address))
+    return recipients, skipped
 
 
 def send_test(draft, address):
     if not draft.subject or not draft.from_address:
         return jsonify(error="Enter a subject and From address before sending."), 400
-    if not current_app.config.get("SMTP_HOST"):
-        return jsonify(error="Configure SMTP_HOST on the web server to send a test email."), 503
+    if not configured(find_account(draft.from_address)):
+        return jsonify(error="Configure Postal API, Resend API, SendGrid API or SMTP_HOST on the web server to send a test email."), 503
     try:
         raw = message_file(draft, user_address=address)
     except ValueError as error:
         return jsonify(error=str(error)), 400
-    db.session.rollback()
+    account = find_account(draft.from_address)
     try:
-        send_smtp(raw)
+        deliver_via(raw, account, send_smtp)
     except Exception as error:
         current_app.logger.warning("Test email failed (%s)", type(error).__name__)
         return jsonify(error="Could not send the test email. Check SMTP settings and the address."), 502
     return jsonify(sent=address)
 
 
-def send_list(draft, segment, confirmation):
-    recipients = audience(draft, segment)
-    signature = hashlib.sha256(str((draft.id, draft.revision, segment.id, recipients)).encode()).hexdigest()
+def empty_audience_message(draft, segment):
+    # A delivery in another list also counts for this campaign.
+    total, sent, pending = db.session.execute(select(
+        func.count(),
+        func.count().filter(CampaignDelivery.status == "Sent"),
+        func.count().filter(CampaignDelivery.status.in_(("Queued", "Sending"))),
+    ).select_from(Membership).join(Contact, Contact.id == Membership.contact_id).outerjoin(
+        CampaignDelivery, db.and_(CampaignDelivery.contact_id == Contact.id,
+                                  CampaignDelivery.campaign_id == draft.id)
+    ).where(Membership.segment_id == segment.id, Contact.workspace_id == draft.workspace_id,
+            Contact.deleted_at.is_(None))).one()
+    if not total:
+        return "This list has no active contacts. Add contacts or choose another list."
+    details = f"Already sent: {sent}. Queued or sending: {pending}."
+    if sent == total:
+        return details + " To send again, duplicate the campaign and review the recipients."
+    if total > sent + pending:
+        details += f" Excluded by email status, subscription or suppression: {total - sent - pending}."
+    return details
+
+
+def send_list(draft, segment, confirmation, group_id=None, scheduled_at=None, pressure_plan="auto"):
+    from app.saturation_views import simulate
+    recipients, skipped = audience(draft, segment, group_id)
+    signature = hashlib.sha256(str((draft.id, draft.revision, segment.id, group_id, scheduled_at, pressure_plan, recipients)).encode()).hexdigest()
     problems = []
     if not recipients:
-        problems.append("No eligible contacts left in this list.")
+        if skipped:
+            problems.append("All eligible addresses are already reserved or sent in this Send Group.")
+        else:
+            problems.append(empty_audience_message(draft, segment))
     if not draft.subject or not draft.from_address:
         problems.append("Enter a subject and From address before sending.")
-    if not current_app.config.get("SMTP_HOST"):
-        problems.append("Configure SMTP_HOST on the web server and worker to send email.")
+    if not configured(find_account(draft.from_address)):
+        problems.append("Configure Postal API, Resend API, SendGrid API or SMTP_HOST on the web server and worker to send email.")
     problem = " ".join(problems)
     if confirmation is None:
-        return jsonify(count=len(recipients), confirmation=signature, problem=problem)
+        impact = simulate(recipients, draft, segment.id, scheduled_at, pressure_plan)
+        return jsonify(impact=impact, count=len(recipients), confirmation=signature, problem=problem, group_skipped=skipped)
     if problem:
         return jsonify(error=problem), 400
     if confirmation != signature:
         return jsonify(error="The recipient list changed. Review the count again."), 409
 
-    batch = str(uuid.uuid4())
-    CampaignDelivery.query.filter_by(campaign_id=draft.id, status="Failed").filter(
-        CampaignDelivery.contact_id.in_([key for key, _ in recipients])
-    ).delete()
-    db.session.execute(db.insert(CampaignDelivery), [
-        dict(campaign_id=draft.id, contact_id=key, address=email, revision=draft.revision,
-             segment_id=segment.id, status="Queued", batch=batch)
-        for key, email in recipients
-    ])
-    db.session.commit()
+    try:
+        planned = simulate(recipients, draft, segment.id, scheduled_at, pressure_plan, enqueue=True)
+        recipients = [(key,email) for key,email in recipients if key in planned]
+        if not recipients:
+            db.session.rollback()
+            return jsonify(error="No available recipients. Review saturation."), 409
+        if group_id != draft.send_group_id:
+            draft.send_group_id = group_id
+            db.session.flush()
+        batch = str(uuid.uuid4())
+        CampaignDelivery.query.filter_by(campaign_id=draft.id, status="Failed").filter(
+            CampaignDelivery.contact_id.in_([key for key, _ in recipients])
+        ).delete()
+        db.session.add(QueueEvent(workspace_id=draft.workspace_id, kind="campaign", campaign=draft.id,
+                                  level="QUEUED", message=f"{len(recipients)} messages queued · {draft.internal_name}"))
+        db.session.execute(db.insert(CampaignDelivery), [
+            dict(campaign_id=draft.id, contact_id=key, address=email, revision=draft.revision,
+                 segment_id=segment.id, send_group_id=group_id, status="Queued", batch=batch,
+                 scheduled_at=planned[key])
+            for key, email in recipients
+        ])
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        return jsonify(error="Recipients changed during queueing. Review the list and try again."), 409
+    if scheduled_at:
+        return jsonify(queued=len(recipients), batch=batch), 202
     try:
         deliver_list.delay(batch)
     except Exception:
         CampaignDelivery.query.filter_by(batch=batch, status="Queued").update({"status": "Failed"})
         db.session.commit()
         return jsonify(error="Could not queue delivery. Check Redis and reopen the list."), 503
-    return jsonify(queued=len(recipients)), 202
+    return jsonify(queued=len(recipients), batch=batch), 202
 
 
 @shared_task(ignore_result=True)
 def deliver_list(batch):
-    keys = db.session.execute(select(CampaignDelivery.campaign_id, CampaignDelivery.contact_id)
-                              .where(CampaignDelivery.batch == batch, CampaignDelivery.status == "Queued")).all()
+    keys = db.session.execute(select(CampaignDelivery.campaign_id, CampaignDelivery.contact_id).where(
+        CampaignDelivery.batch == batch, CampaignDelivery.status == "Queued",
+        db.or_(CampaignDelivery.scheduled_at.is_(None), CampaignDelivery.scheduled_at <= now())
+    ).order_by(CampaignDelivery.contact_id).limit(500)).all()
     workspace_fields = {}
     for campaign_id, contact_id in keys:
+        draft = None
         job = CampaignDelivery.query.filter_by(campaign_id=campaign_id, contact_id=contact_id,
-                                                batch=batch, status="Queued").with_for_update().first()
+                                                batch=batch, status="Queued").filter(
+            db.or_(CampaignDelivery.scheduled_at.is_(None), CampaignDelivery.scheduled_at <= now())
+        ).with_for_update(skip_locked=True).first()
         if not job:
             db.session.rollback()
             continue
+        job.started_at = now()
         job.status = "Sending"
+        job.finished_at = None
+        job.token = uuid.uuid4().hex
+        if current_app.config["CAMPAIGN_EVENT_TOKEN"]:
+            job.replied = job.bounced = False
         db.session.commit()
+        pressure = None
+        attempt = None
         try:
             draft = db.session.get(EmailDraft, campaign_id)
+            if draft and telemetry.paused(draft.workspace_id):
+                job.status = "Queued"
+                job.scheduled_at = now() + timedelta(minutes=15)
+                job.last_error = "Deliverability pause"
+                record(draft.workspace_id, job, "RETRY", job.last_error)
+                db.session.commit()
+                return
             contact = db.session.get(Contact, contact_id)
-            if not draft or not draft.is_campaign or draft.revision != job.revision:
+            if not draft or not draft.is_campaign or draft.cancelled or draft.revision != job.revision:
                 raise ValueError("Campaign changed")
-            if (not contact or contact.deleted_at or contact.workspace_id != draft.workspace_id
+            if (not contact or contact.deleted_at or contact.email_status in ("Bounced", "Invalid")
+                    or contact.subscription_status in ("Blocked", "Blacklisted") or GlobalSuppression.matches(job.address) or contact.workspace_id != draft.workspace_id
                     or contact.email != job.address or not db.session.get(Membership, (job.segment_id, contact_id))):
                 raise ValueError("Recipient changed")
             extra = db.session.get(SegmentAttributes, contact_id)
             if draft.workspace_id not in workspace_fields:
                 workspace_fields[draft.workspace_id] = definitions(draft.workspace_id)
-            send_smtp(message_file(draft, contact, extra.attributes if extra else {},
-                                   custom_keys=workspace_fields[draft.workspace_id]))
+            if contact.subscription_status in ("Unsubscribed", "Manually Unsubscribed"):
+                raise ValueError("Recipient unsubscribed")
+            from ..drip.delivery import today
+            account = find_account(draft.from_address)
+            if account and (account.mail_settings or {}).get("provider") == "postal":
+                job.bounced = False
+            if account:
+                day = today()
+                db.session.refresh(account, with_for_update=True)
+                if account.day == day and account.used >= account.daily_limit:
+                    job.status = "Queued"
+                    job.scheduled_at = now() + timedelta(minutes=15)
+                    job.last_error = "Daily sending limit"
+                    record(draft.workspace_id, job, "RETRY", job.last_error)
+                    db.session.commit()
+                    return
+            service = SaturationService(draft.workspace_id)
+            pressure = service.reserve(contact, f"campaign:{campaign_id}:{contact_id}:{batch}", job.scheduled_at,
+                campaign=f"campaign:{campaign_id}", seller=draft.from_address, segment=job.segment_id, message_id=job.token)
+            if apply_queue_decision(pressure, draft.workspace_id, job):
+                db.session.commit()
+                continue
+            if account:
+                account.used = account.used + 1 if account.day == day else 1
+                account.day = day
+            job.attempts += 1
+            job.last_error = None
+            record(draft.workspace_id, job, "SENDING", draft.internal_name)
+            raw = message_file(draft, contact, extra.attributes if extra else {},
+                               custom_keys=workspace_fields[draft.workspace_id], delivery=job)
+            db.session.commit()
+            attempt = job.token
+            telemetry.begin(draft.workspace_id, attempt, draft.from_address, job.address, account, draft.internal_name)
+            deliver_via(raw, account, send_smtp)
         except Exception as error:
             db.session.rollback()
+            if pressure:
+                SaturationService.complete(pressure.token, False)
+            if attempt:
+                telemetry.finish(attempt, error)
             current_app.logger.warning("Campaign %s delivery failed (%s)", campaign_id, type(error).__name__)
-            CampaignDelivery.query.filter_by(batch=batch, contact_id=contact_id).update({"status": "Failed"})
+            job = CampaignDelivery.query.filter_by(batch=batch, contact_id=contact_id, status="Sending").with_for_update().first()
+            if not job:
+                db.session.rollback()
+                continue
+            job.status = "Failed"
+            job.last_error = type(error).__name__
+            if draft:
+                record(draft.workspace_id, job, "FAILED", job.last_error)
         else:
+            SaturationService.complete(pressure.token, True)
+            telemetry.finish(attempt)
             job.status = "Sent"
+            record(draft.workspace_id, job, "SENT", draft.internal_name)
             db.session.add(ContactActivity(contact_id=contact_id, type="email_sent", source="Campaigns",
                 description=f"Campaign sent: {draft.internal_name}",
                 metadata_json={"email": draft.internal_name, "event_id": f"campaign:{campaign_id}:{contact_id}"}))
+        job.finished_at = now()
         db.session.commit()
+        if draft:
+            from app.queue_data import notify
+            notify(draft.workspace_id)
+    if len(keys) == 500:
+        deliver_list.delay(batch)
+
+
+@shared_task(ignore_result=True)
+def dispatch_scheduled():
+    # The database is authoritative, including after a broker outage.
+    batches = db.session.scalars(select(CampaignDelivery.batch).where(
+        CampaignDelivery.status == "Queued",
+        db.or_(CampaignDelivery.scheduled_at.is_(None), CampaignDelivery.scheduled_at <= now())
+    ).distinct().limit(1000)).all()
+    db.session.rollback()
+    from app.queue_data import broker
+    client = broker()
+    for batch in batches:
+        if client.set("sendra:scheduled:" + batch, "1", nx=True, ex=55):
+            deliver_list.delay(batch)

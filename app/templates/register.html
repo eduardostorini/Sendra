@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>{{ 'Entrar' if login else 'Criar conta' }} · Sendra</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/register.css') }}">
+</head>
+<body class="registration">
+  <main>
+    <div class="logo"><span class="logo-mark"><i></i><i></i></span>sendra</div>
+    {% set messages = get_flashed_messages(category_filter=['registered']) %}
+    {% if messages and not login %}
+      <h1 role="status">{{ messages[-1] }}</h1>
+      <a class="btn primary" href="{{ url_for('login') }}">Entrar</a>
+    {% else %}
+      <h1>{{ 'Entrar' if login else 'Criar conta' }}</h1>
+      {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+      <form method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        {% if not login %}<label>Nome completo
+          <input name="name" autocomplete="name" required maxlength="120" value="{{ request.form.get('name', '') }}">
+        </label>{% endif %}
+        <label>E-mail
+          <input type="email" name="email" autocomplete="email" required maxlength="320" placeholder="voce@empresa.com"
+                 value="{{ request.form.get('email', '') }}">
+        </label>
+        {% if login %}
+        <label>Senha
+          <input type="password" name="password" autocomplete="current-password" required maxlength="128">
+        </label>
+        <button class="btn primary" type="submit">Entrar</button>
+        {% else %}
+        {% set standalone = true %}
+        {% include 'registration_fields.html' %}
+        <button class="btn primary" type="submit">Criar conta</button>
+        {% endif %}
+      </form>
+      <p class="account-switch">
+        {% if login %}Primeiro acesso? <a href="{{ url_for('register') }}">Criar conta</a>
+        {% else %}Já tem uma conta? <a href="{{ url_for('login') }}">Entrar</a>{% endif %}
+      </p>
+    {% endif %}
+  </main>
+</body>
+</html>

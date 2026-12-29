@@ -11,7 +11,7 @@
 </div>
 {% endmacro %}
 {% block content %}
-<link rel="stylesheet" href="{{ url_for('static',filename='css/emails.css',v='test-send') }}">
+<link rel="stylesheet" href="{{ url_for('static',filename='css/emails.css',v='live-progress') }}">
 <div id="builder" class="mail-room" data-save="{{ url_for('.save',key=draft.id if draft else none) }}"
      data-preview="{{ url_for('.preview') }}" data-lookup="{{ url_for('deals.search_contacts') }}">
   <header class="mail-bar">
@@ -22,13 +22,16 @@
     </div>
     <div class="mail-actions">
       <button class="btn" id="preview"><i data-lucide="eye"></i>Preview</button>
-      <button class="btn primary" id="save"><i data-lucide="save"></i>Save draft</button>
+      <button class="btn primary" id="save" {% if locked %}hidden{% endif %}><i data-lucide="save"></i>Save draft</button>
       {% if active == 'campaigns' %}
       <button class="btn" id="send-test"><i data-lucide="mail-check"></i>Send test email</button>
-      <button class="btn primary" id="send-list"><i data-lucide="send"></i>Send to list</button>
+      <button class="btn primary" id="send-list" {% if locked or paused %}hidden{% endif %}><i data-lucide="send"></i>Send to list</button>
       {% endif %}
     </div>
   </header>
+  {% if draft and draft.cancelled %}<p>Cancelled campaign. Duplicate it to create a new draft.</p>
+  {% elif locked %}<p>Pause this campaign from the campaign list and wait for in-flight messages to finish before editing.</p>
+  {% elif paused %}<p>Saved changes apply to pending recipients when you resume the campaign.</p>{% endif %}
   <p id="builder-error" role="alert" hidden></p>
   <div class="mail-basics mail-panel">
     {% if active == 'campaigns' %}<h2 class="mail-info-heading">Other information</h2>{% endif %}
@@ -109,7 +112,7 @@
             <select id="sender-account">
               <option value="">Custom sender</option>
               {% for account in accounts %}
-                <option value="{{ account.address }}" data-sender="{{ account.sender }}"
+                <option value="{{ account.address }}" data-sender="{{ account.sender }}" data-reply="{{ account.reply_to }}"
                   {{ 'selected' if data.from_address==account.address and data.from_name==account.sender }}>
                   {{ account.sender }} · {{ account.address }}{{ ' (Default)' if account.is_default }}
                 </option>
@@ -191,14 +194,31 @@
   </dialog>
   <dialog id="campaign-send" aria-labelledby="send-heading">
     <h2 id="send-heading">Send to list</h2>
+    <p>After confirmation, you can follow delivery in real time.</p>
     <p id="campaign-subject"></p>
     <label class="mail-field">Recipient list
       <select id="campaign-list" required>
         <option value="">Select a list</option>
-        {% for segment in lists %}<option value="{{ segment.id }}">{{ segment.name }}</option>{% endfor %}
+        {% for segment in lists %}<option value="{{ segment.id }}" {{ 'selected' if request.args.get('prospect_list',type=int)==segment.id }}>{{ segment.name }}</option>{% endfor %}
       </select>
     </label>
     {% if not lists %}<p>No ready lists. <a href="/s/segments">Manage segments</a></p>{% endif %}
+    <label class="mail-field">Send Group
+      <select id="send-group" {% if group_locked %}disabled data-locked{% endif %}>
+        <option value="">No group · This campaign only</option>
+        {% for group in send_groups %}
+          <option value="{{ group.id }}" {% if draft and draft.send_group_id == group.id %}selected{% endif %}>{{ group.name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <p>Use the same group across lists and campaigns to skip addresses already queued or sent.
+      <a href="{{ url_for('send_groups.index') }}" target="_blank" rel="noopener">Manage groups</a>
+    </p>
+    <label class="mail-field">Schedule (optional) · {{ campaign_zone }}
+      <input id="send-at" type="datetime-local">
+    </label>
+    <p>Leave blank to queue now. <a href="/s/status">Track scheduled sends</a></p>
+    <div id="mail-impact" data-impact></div>
     <p id="campaign-count" role="status"></p>
     <p id="campaign-problem" role="alert"></p>
     <div class="mail-actions">
@@ -236,4 +256,4 @@
 </div>
 <script id="mail-data" type="application/json">{{ {'message':data,'blocks':blocks,'fonts':fonts}|tojson }}</script>
 {% endblock %}
-{% block scripts %}<script defer src="{{ url_for('static',filename='js/emails.js',v='test-send') }}"></script>{% endblock %}
+{% block scripts %}<script defer src="{{ url_for('static',filename='js/emails.js',v='send-schedule') }}"></script>{% endblock %}

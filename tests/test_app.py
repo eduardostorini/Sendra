@@ -190,7 +190,8 @@ def test_account_users_and_workspace_memberships(client):
                       headers={"Accept": "application/json"}).json["id"]
     page = client.get(url).text
     assert 'name="workspace_id" value="default" checked' in page and "Alex Morgan" not in page
-    user = dict(name="Ana Silva", email="ANA@example.org", workspace_id=["default", key])
+    user = dict(name="Ana Silva", email="ANA@example.org", workspace_id=["default", key],
+                password="new-password", confirm_password="new-password")
     saved = client.post(url, data=user, follow_redirects=True)
     assert "ana@example.org" in saved.text and "User added." in saved.text
     with client.application.app_context():
@@ -212,6 +213,57 @@ def test_account_users_and_workspace_memberships(client):
     with client.application.app_context():
         record = AccountUser.query.one()
         assert record.name == "Ana Lima" and [space.id for space in record.workspaces] == [key]
+
+
+def test_registration(client):
+    from werkzeug.security import check_password_hash
+    from app.users import AccountUser
+
+    fields = dict(name="Ana Silva", email="ANA@example.org", password="only-for-this-test",
+                  confirm_password="only-for-this-test", workspace_id="other")
+    page = client.get("/register").text
+    assert 'name="confirm_password"' in page and 'name="keyword"' not in page
+    for changes in (dict(confirm_password="different"),
+                    dict(password="", confirm_password=""), dict(email="bad")):
+        response = client.post("/register", data={**fields, **changes})
+        assert response.status_code == 400 and fields["password"] not in response.text
+    client.post("/s/settings/users", data={**fields, "workspace_id":"default", "confirm_password":"wrong"})
+    with client.application.app_context():
+        assert not AccountUser.query.count()
+    assert "Cadastro concluído" in client.post("/register", data=fields, follow_redirects=True).text
+    assert client.post("/register", data=dict(fields, email="ana@example.org")).status_code == 409
+    with client.application.app_context():
+        record = AccountUser.query.one()
+        assert record.email == "ana@example.org"
+        assert [space.id for space in record.workspaces] == ["default"]
+        assert check_password_hash(record.password_hash, fields["password"])
+
+
+def test_login_and_sidebar_logout(client):
+    import re
+
+    client.application.config.update(LOGIN_DISABLED=False, WTF_CSRF_ENABLED=True)
+
+    def token(page):
+        return re.search(r'name="csrf_token" value="([^"]+)"', page.text)[1]
+
+    assert client.get("/s/contacts").location == "/login"
+    assert client.get("/health").status_code == 200
+    data = dict(name="Ana Silva", email="ana@example.org", password="sample-pass",
+                confirm_password="sample-pass")
+    assert client.post("/register", data={**data, "csrf_token":token(client.get("/register"))}).status_code == 303
+    credentials = dict(email=data["email"], password=data["password"], csrf_token=token(client.get("/login")))
+    assert client.post("/login", data=dict(credentials, password="wrong-pass")).status_code == 401
+    page = client.post("/login", data=credentials, follow_redirects=True)
+    assert page.status_code == 200 and 'action="/logout"' in page.text and "Ana Silva" in page.text
+    assert client.post("/logout").status_code == 400
+    assert client.get("/logout").status_code == 405
+    with client.session_transaction() as state:
+        assert "user_id" in state
+    assert client.post("/logout", data={"csrf_token": token(page)}).location == "/login"
+    with client.session_transaction() as state:
+        assert "user_id" not in state and "workspace_id" not in state
+    assert client.get("/s/contacts").location == "/login"
 
 
 def test_browser_timezone_is_local_and_changes_dashboard_day(client, monkeypatch):
@@ -469,6 +521,21 @@ def test_companies_from_active_contacts(client):
     for name in ("Hidden", "Unlinked"):
         assert b"View all company contacts" not in client.get("/s/contacts/" + profiles[name]).data
 
+def test_contact_status_columns(client):
+    from app.modules.contacts.models import Contact
+    with client.application.app_context():
+        db.session.add(Contact(email="person@example.org", email_status="Valid",
+                               subscription_status="Unsubscribed"))
+        db.session.commit()
+    for headers in ({}, {"HX-Request": "true"}):
+        page = client.get("/s/contacts?sort=subscription_status", headers=headers).text
+        positions = [page.index(f'title="Sort {label} ') for label in
+                     ("Contact", "Email status", "Subscription", "Score Point")]
+        assert positions == sorted(positions)
+        assert 'data-status="valid">Valid</span>' in page
+        assert 'data-status="unsubscribed">Unsubscribed</span>' in page
+
+
 def test_contacts_empty(client):
     response=client.get('/s/contacts'); assert response.status_code==200; assert b'Your contacts will appear here' in response.data
 
@@ -488,6 +555,39 @@ def importer(client, tmp_path, monkeypatch):
             "file": (io.BytesIO(content), "ceo.csv"), "header": header
         })
     return upload
+
+
+def test_batch_import_queries_blacklist_once_per_batch(client, importer):
+    from sqlalchemy import event
+    from app.modules.contacts.models import GlobalSuppression, Contact, ContactActivity
+
+    client.post("/s/settings/blacklist", data={"value": "excluded.org"})
+    client.post("/s/settings/blacklist", data={"value": "blocked@example.org"})
+    rows = ["first_name,email", "First,person0@example.org", "Second,PERSON0@example.org",
+            "Blocked,blocked@example.org", "Domain,user@excluded.org", "Invalid,bad-address"]
+    rows.extend(f"Name,person{i}@example.org" for i in range(1, 510))
+    rows.append("Last,person0@example.org")
+    info = importer(("\n".join(rows)+"\n").encode()).json
+    lookups = []
+
+    def count_queries(conn, cursor, sql, parameters, context, many):
+        if GlobalSuppression.__tablename__ in sql and sql.lstrip().startswith("SELECT"):
+            lookups.append(1)
+
+    with client.application.app_context():
+        engine = db.engine
+    event.listen(engine, "before_cursor_execute", count_queries)
+    try:
+        result = client.post(info["url"], data={"field": info["suggestions"]})
+    finally:
+        event.remove(engine, "before_cursor_execute", count_queries)
+    status = client.get(result.json["url"]).json
+    assert status["added"] == 510 and status["duplicates"] == 2
+    assert status["invalid"] == 1 and status["blacklisted"] == 2
+    assert 1 <= len(lookups) <= 2
+    with client.application.app_context():
+        assert Contact.query.filter_by(email="person0@example.org").one().first_name == "First"
+        assert ContactActivity.query.filter_by(source="Import", type="created").count() == 510
 
 
 def test_custom_column_import(client, importer):
@@ -576,6 +676,32 @@ def test_only_primary_email_is_required(client):
         contact = Contact.query.one()
         assert not contact.first_name and not contact.secondary_email
         assert contact.full_name == contact.email
+
+
+def test_unsubscribed_lifecycle(client):
+    from app.modules.contacts.models import Contact
+
+    with client.application.app_context():
+        contact = Contact(email="inactive@example.org", email_status="Unknown",
+                          subscription_status="Unsubscribed", lifecycle_status="Customer")
+        db.session.add(contact)
+        db.session.commit()
+        key = contact.id
+        assert contact.lifecycle_status == "Inactive"
+    response = client.post(f"/s/contacts/{key}/lifecycle-status", data={"lifecycle_status": "Lead"},
+                           headers={"Accept": "application/json"})
+    assert response.status_code == 400
+    with client.application.app_context():
+        contact = db.session.get(Contact, key)
+        assert contact.email_status == "Unknown"
+        assert contact.subscription_status == "Unsubscribed"
+        contact.subscription_status = "Subscribed"
+        contact.lifecycle_status = "Customer"
+        db.session.commit()
+        assert contact.lifecycle_status == "Customer"
+        contact.subscription_status = "Manually Unsubscribed"
+        db.session.commit()
+        assert contact.lifecycle_status == "Inactive"
 
 
 def test_profile_lifecycle_change(client):

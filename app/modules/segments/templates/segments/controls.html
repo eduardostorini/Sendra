@@ -1,0 +1,9 @@
+    <div class="segment-actions">
+      <h2>Filters</h2>
+      <select name="match" aria-label="Match conditions">
+        <option value="all" {{ 'selected' if mode=='all' }}>Match all (AND)</option>
+        <option value="any" {{ 'selected' if mode=='any' }}>Match any (OR)</option>
+      </select>
+    </div>
+    <div id="rule-list"></div>
+    <button class="btn compact" id="add-rule" type="button">+ Add filter</button>

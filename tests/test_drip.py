@@ -59,7 +59,7 @@ def test_shared_accounts_and_independent_daily_limits(studio):
         html = client.get(editor).text
         assert 'value="second@example.org"' in html and 'first@example.org' in html
         assert 'id="sender-account"' in html and 'name="from_address"' in html
-    assert "second@example.org (Default)" in client.get(drip).text
+    assert "second@example.org (Default)" in client.get(drip + "?new=1").text
     assert client.post(drip, json={**payload, "account_id":999}).status_code == 400
     other = client.post(drip, json=payload).json
     assert other["account_id"] == second.id
@@ -70,10 +70,60 @@ def test_shared_accounts_and_independent_daily_limits(studio):
     assert [m["From"].addresses[0].addr_spec for m in messages] == ["first@example.org", "second@example.org"]
 
 
+def test_account_imap_and_footer(studio, monkeypatch):
+    from app.modules.drip import inbox
+    from app.modules.drip.models import DripMessage
+    from app.modules.emails import mailbox
+    from urllib.parse import urlsplit
+    client, payload, messages = studio
+    payload.pop("account")
+    endpoint = "/s/drip-campaign"
+    config = dict(sender="Support", address="hello@example.org", daily_limit=500,
+                  smtp_host="smtp.example.org", smtp_username="apikey", smtp_password="smtp-test-password",
+                  imap_host="imap.example.org", imap_username="user", imap_password="imap-test-password",
+                  reply_to="answers@example.org", tracking_domain="click.example.org",
+                  signature='<b>Signature {first_name}</b>', unsubscribe="Para sair, Descadastrar-se")
+    assert client.post("/s/settings/email-accounts",data=config).status_code == 303
+    from app.modules.emails import tracking
+    client.application.config["CAMPAIGN_PUBLIC_URL"] = "https://app.example.org"
+    monkeypatch.setattr(tracking, "cname_matches", lambda domain, target: True)
+    monkeypatch.setattr(tracking, "probe", lambda domain, result: "01/01/2030")
+    client.post(f"/s/tracking/{SendingAccount.query.one().id}", data={"domain": "click.example.org"})
+    payload["steps"][0]["body"] = "Welcome! https://shop.example.org/welcome"
+    saved = client.post(endpoint,json=payload).json
+    active = client.post(f"{endpoint}/{saved['id']}/status",json=dict(status="Active",revision=saved["revision"]))
+    assert active.status_code == 200
+    sent = []
+    monkeypatch.setattr(mailbox, "send_account", lambda raw, settings: sent.append(
+        BytesParser(policy=policy.default).parsebytes(raw)))
+    delivery.dispatch()
+    assert not messages and len(sent)==1
+    email = sent[0]
+    account = SendingAccount.query.one()
+    assert account.used == 1 and account.next_send
+    assert str(email["Reply-To"]) == "answers@example.org"
+    html = email.get_body(("html",)).get_content()
+    assert "Signature Ava" in html and html.count("Descadastrar-se") == 1
+    entry = Enrollment.query.filter_by(step=1).one()
+    event = DripMessage.query.one()
+    path = f"/campaign-events/{event.token}"
+    assert "https://click.example.org"+path in html
+    assert client.get(path + "/open.gif").status_code == 200
+    assert client.get(path + "/0").location == "https://shop.example.org/welcome"
+    monkeypatch.setattr(inbox, "read_replies", lambda config, since: [(entry.address.lower(), str(email["Message-ID"]))])
+    assert inbox.sync_replies() == []
+    db.session.expire_all()
+    assert entry.status=="Replied"
+    target = urlsplit(str(email["List-Unsubscribe"]).strip("<>")).path
+    assert client.get(target).status_code == 200
+    assert client.post(target).status_code == 200
+    assert db.session.get(Contact,entry.contact_id).subscription_status == "Unsubscribed"
+
+
 def test_daily_sequence(studio, monkeypatch):
     client, payload, messages = studio
     endpoint = "/s/drip-campaign"
-    assert "Readers" in client.get(endpoint).text
+    assert "Readers" in client.get(endpoint + "?new=1").text
     draft = client.post(endpoint, json=payload)
     assert draft.status_code == 200
     delivery.dispatch()
@@ -85,7 +135,13 @@ def test_daily_sequence(studio, monkeypatch):
     delivery.dispatch()
     delivery.dispatch()
     assert len(messages) == 1 and messages[0]["Subject"] == "Hi Ava"
-    assert messages[0].get_content().strip() == "Hello friend"
+    table = client.get(endpoint + "?q=Readers").text
+    assert 'class="dr-table"' in table and 'id="dr-editor"' not in table
+    assert 'data-metric="total">2<' in table and 'data-metric="pending">2<' in table
+    assert 'data-metric="sent">1<' in table and "Due today" in table
+    assert "Welcome" not in client.get(endpoint + "?q=NoMatch").text
+    body = messages[0].get_body(preferencelist=("plain",))
+    assert body.get_content().splitlines()[0] == "Hello friend"
     start = delivery.today()
     paused = client.post(url, json=dict(status="Paused", revision=active.json["revision"]))
     monkeypatch.setattr(delivery, "today", lambda: start + timedelta(days=1))
@@ -104,6 +160,9 @@ def test_daily_sequence(studio, monkeypatch):
     delivery.dispatch()
     assert len(messages) == 3 and Enrollment.query.filter_by(status="Skipped").count() == 1
     assert db.session.get(Sequence, draft.json["id"]).status == "Completed"
+    table = client.get(endpoint).text
+    assert 'data-metric="sent">3<' in table and 'data-metric="pending">0<' in table
+    assert 'data-metric="Completed">1<' in table and 'data-metric="Skipped">1<' in table
 
 
 def test_reply_headers_per_recipient(studio, monkeypatch):
@@ -166,7 +225,7 @@ def test_draft_round_trip_and_no_smtp(studio):
     updated = client.post(url, json=data)
     assert updated.status_code == 200
     assert client.post(url, json=data).status_code == 409
-    assert data["steps"][1]["subject"] in client.get(url).text
+    assert data["steps"][1]["subject"] in client.get(f"{url}?id={saved['id']}").text
     result = client.post(f"{url}/{saved['id']}/status",
                          json=dict(status="Active", revision=updated.json["revision"]))
     assert result.status_code == 400 and "SMTP_HOST" in result.json["error"]
@@ -190,3 +249,30 @@ def test_smtp_failure_consumes_one_slot(studio, monkeypatch):
     assert len(messages) == 1
     assert Enrollment.query.filter_by(status="Failed").count() == 1
     assert Enrollment.query.filter_by(status="Pending").count() == 1
+
+
+def test_queue_first_send_respects_exact_start(studio,monkeypatch):
+    from app.queue_data import now
+    client,data,messages = studio
+    base="/s/drip-campaign"
+    draft=client.post(base,json=data).json
+    route=base+"/"+str(draft["id"])+"/status"
+    body=dict(status="Active",revision=draft["revision"])
+    for value in ("bad",(now()-timedelta(days=1)).isoformat(),"2029-12-01T00:00"):
+        assert client.post(route,json=dict(body,start_at=value)).status_code==400
+    assert not Enrollment.query.count()
+    start=(now()+timedelta(hours=53)).replace(microsecond=0)
+    preview=client.post(route,json=dict(body,preview=True,start_at=start.isoformat()))
+    assert preview.status_code==200 and preview.json["impact"]["total"]==2
+    assert not Enrollment.query.count()
+    assert client.post(route,json=dict(body,start_at=start.isoformat())).status_code==200
+    assert client.get(base+"/queue?sequence="+str(draft["id"])).status_code==200
+    assert client.get(base).status_code==200
+    assert Enrollment.query.count()==2
+    # A delayed step may be due by calendar day, but not yet due by time of day.
+    monkeypatch.setattr(delivery,"today",lambda:start.date()+timedelta(days=1))
+    delivery.dispatch()
+    assert not messages
+    for job in Enrollment.query:
+        assert job.scheduled_at.replace(tzinfo=start.tzinfo)==start
+        assert job.step==0

@@ -2,9 +2,20 @@ from app.extensions import db, workspace_key
 from app.modules.contacts.models import utcnow
 
 
+class SendGroup(db.Model):
+    __tablename__ = "send_groups"
+    id = db.Column(db.Integer, primary_key=True)
+    workspace_id = db.Column(db.String(36), nullable=False, default=workspace_key)
+    name = db.Column(db.String(120), nullable=False)
+    __table_args__ = (db.UniqueConstraint("workspace_id", "name", name="uq_send_group_name"),)
+
+
 class EmailDraft(db.Model):
     __tablename__ = "email_drafts"
+    send_group_id = db.Column(db.Integer, db.ForeignKey("send_groups.id"), index=True)
+    send_group = db.relationship("SendGroup")
     is_campaign = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
+    cancelled = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
     id = db.Column(db.Integer, primary_key=True)
     workspace_id = db.Column(db.String(36), nullable=False, default=workspace_key, index=True)
     internal_name = db.Column(db.String(180), nullable=False)
@@ -25,15 +36,33 @@ class EmailDraft(db.Model):
     __mapper_args__ = {"version_id_col": revision}
 
 
-class CampaignDelivery(db.Model):
+GROUP_RESERVED = db.text("send_group_id IS NOT NULL AND status NOT IN ('Failed', 'Cancelled')")
+
+
+from app.queue_data import QueueTiming
+
+
+class CampaignDelivery(QueueTiming, db.Model):
     __tablename__ = "campaign_deliveries"
+    scheduled_at = db.Column(db.DateTime(timezone=True), default=QueueTiming.timestamp)
     campaign_id = db.Column(db.Integer, db.ForeignKey("email_drafts.id", ondelete="CASCADE"), primary_key=True)
     contact_id = db.Column(db.String(36), db.ForeignKey("contacts.id", ondelete="CASCADE"), primary_key=True)
     segment_id = db.Column(db.Integer, nullable=False)
+    send_group_id = db.Column(db.Integer, db.ForeignKey("send_groups.id"))
     revision = db.Column(db.Integer, nullable=False)
     address = db.Column(db.String(320), nullable=False)
     status = db.Column(db.String(16), nullable=False)
     batch = db.Column(db.String(36), nullable=False, index=True)
+    __table_args__ = (
+        db.Index("uq_group_recipient", send_group_id, db.func.lower(db.func.trim(address)),
+                 unique=True, postgresql_where=GROUP_RESERVED, sqlite_where=GROUP_RESERVED),
+    )
+    token = db.Column(db.String(32), unique=True)
+    links = db.Column(db.JSON)
+    opened = db.Column(db.Boolean)
+    clicked = db.Column(db.Boolean)
+    replied = db.Column(db.Boolean)
+    bounced = db.Column(db.Boolean)
 
 
 class EmailAttachment(db.Model):

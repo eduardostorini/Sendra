@@ -1,4 +1,4 @@
-{% extends 'layouts/base.html' %}{% set title=contact.full_name %}{% block content %}<div class="detail-head"><a href="{{ url_for('contacts.list_contacts') }}"><i data-lucide="arrow-left"></i>Contacts</a><div><a class="btn" href="{{ url_for('contacts.edit',contact_id=contact.id) }}"><i data-lucide="pencil"></i>Edit</a>{% if contact.deleted_at %}<form class="inline" method="post" action="{{ url_for('contacts.restore',contact_id=contact.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn primary">Restore contact</button></form>{% endif %}</div></div><div class="contact-profile"><aside class="profile-card"><div class="profile-avatar">{{ contact.initials }}</div><h1>{{ contact.full_name }}</h1><p>{{ contact.job_title or 'No job title' }}{% if contact.company_name %} at <b>{{ contact.company_name }}</b>{% endif %}</p>
+{% extends 'layouts/base.html' %}{% set title=contact.full_name %}{% block content %}<div class="detail-head"><a data-pressure="{{contact.id}}" class="sat-mark" href="/s/saturation/contacts?person={{contact.id}}&q={{contact.id}}">Commercial pressure</a><a href="{{ url_for('contacts.list_contacts') }}"><i data-lucide="arrow-left"></i>Contacts</a><div><a class="btn" href="{{ url_for('contacts.edit',contact_id=contact.id) }}"><i data-lucide="pencil"></i>Edit</a>{% if contact.deleted_at %}<form class="inline" method="post" action="{{ url_for('contacts.restore',contact_id=contact.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn primary">Restore contact</button></form>{% endif %}</div></div><div class="contact-profile"><aside class="profile-card"><div class="profile-avatar">{{ contact.initials }}</div><h1>{{ contact.full_name }}</h1><p>{{ contact.job_title or 'No job title' }}{% if contact.company_name %} at <b>{{ contact.company_name }}</b>{% endif %}</p>
 {% include 'contacts/_lifecycle.html' %}
 <hr><dl><dt><i data-lucide="mail"></i>Email</dt><dd>{{ contact.email }}</dd><dt><i data-lucide="phone"></i>Phone</dt><dd>{{ contact.phone or contact.mobile_phone or 'Not provided' }}</dd><dt><i data-lucide="map-pin"></i>Location</dt><dd>{{ [contact.city,contact.state,contact.country]|select|join(', ') or 'Not provided' }}</dd><dt><i data-lucide="building-2"></i>Company</dt><dd>
 {% if company_key %}
@@ -32,9 +32,36 @@
     <a href="{{ url_for('segments.detail',segment_id=item.id) }}">
       <i data-lucide="{{ 'list-filter' if item.dynamic else 'list' }}"></i>{{ item.name }}
     </a>
-  {% else %}
-    <a href="{{ url_for('segments.index') }}">Browse segments →</a>
   {% endfor %}
+  {% if not contact.deleted_at %}
+    <button type="button" class="btn compact" onclick="document.getElementById('contact-segments').showModal()">
+      <i data-lucide="list-plus"></i>Add to lists
+    </button>
+    <dialog id="contact-segments" aria-labelledby="contact-segments-title">
+      <form method="post" action="{{ url_for('contacts.add_to_segments', contact_id=contact.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <h2 id="contact-segments-title">Add to lists</h2>
+        <p>{{ contact.email }}</p>
+        {% if available or memberships %}
+          <input type="search" placeholder="Search lists…" aria-label="Search lists"
+                 oninput="for (const row of this.form.querySelectorAll('label')) row.hidden = !row.textContent.toLowerCase().includes(this.value.trim().toLowerCase())">
+          <div class="segment-choices">
+            {% for item in available %}
+              <label><input type="checkbox" name="segment_ids" value="{{ item.id }}">{{ item.name }}</label>
+            {% endfor %}
+            {% for item in memberships %}
+              <label><input type="checkbox" checked disabled>{{ item.name }}<small>{{ 'Dynamic' if item.dynamic else 'Added' }}</small></label>
+            {% endfor %}
+          </div>
+        {% endif %}
+        {% if not available %}<a href="{{ url_for('segments.edit') }}">Create a manual list</a>{% endif %}
+        <footer>
+          <button class="btn" type="button" onclick="this.closest('dialog').close()">Cancel</button>
+          {% if available %}<button class="btn primary" type="submit">Add to lists</button>{% endif %}
+        </footer>
+      </form>
+    </dialog>
+  {% endif %}
 </section>
 <h2>Additional information</h2>
 {% if custom_fields %}

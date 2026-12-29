@@ -1,0 +1,183 @@
+{% extends "layouts/base.html" %}
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static',filename='css/mailbox.css',v='postal') }}">
+{% macro field(name, label, placeholder='', type='text', value='', needed=false) %}
+<label>{{ label }}
+  <input name="{{ name }}" type="{{ type }}" placeholder="{{ placeholder }}" value="{{ request.form.get(name,value or '') }}"
+    {% if needed %}required{% endif %} {% if type=='number' %}min="1" max="{{ 100000 if name=='daily_limit' else 65535 }}"{% endif %}
+    {% if name=='address' %}maxlength="320"{% elif name=='sender' %}maxlength="180"{% endif %}>
+</label>
+{% endmacro %}
+{% macro server(prefix, title, example, port, username, security) %}
+<section>
+  <h2>{{ title }}</h2>
+  {% if prefix=='imap' %}<p>Configure o IMAP para detectar respostas automaticamente e interromper a sequência de cada contato que responder.</p>{% endif %}
+  <div class="mb-grid">
+    {{ field(prefix+'_host', 'Servidor '+prefix|upper, example, value=saved.get(prefix+'_host')) }}
+    {{ field(prefix+'_port', 'Porta '+prefix|upper, type='number', value=saved.get(prefix+'_port',port)) }}
+    {{ field(prefix+'_username', 'Usuário '+prefix|upper, username, value=saved.get(prefix+'_username')) }}
+    <label>Senha {{ prefix|upper }} (opcional)
+      <input type="password" name="{{ prefix }}_password" autocomplete="new-password" maxlength="2048"
+        aria-label="{{ 'Substituir senha '+prefix|upper+' salva' if saved.get(prefix+'_password') else 'Senha '+prefix|upper }}"
+        placeholder="{{ '••••••••' if saved.get(prefix+'_password') else 'Informe a senha' }}">
+      {% if saved.get(prefix+'_password') %}<small>Substituir senha {{ prefix|upper }} salva</small>{% endif %}
+    </label>
+    <label>Criptografia {{ prefix|upper }}
+      <select name="{{ prefix }}_security">
+        {% for key, label in [('starttls','STARTTLS'),('ssl','SSL / TLS')] %}
+        <option value="{{ key }}" {% if request.form.get(prefix+'_security',saved.get(prefix+'_security',security))==key %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    {% if prefix=='imap' and saved.get('imap_host') %}
+      <label class="mb-check"><input type="checkbox" name="clear_imap"> Desativar IMAP e remover as credenciais salvas</label>
+    {% endif %}
+  </div>
+  {% if prefix=='imap' %}
+  <div class="mb-test">
+    <button type="button" class="btn" id="mb-imap" data-url="{{ url_for('mail_accounts.test_imap') }}">Testar conexão IMAP</button>
+    <output id="mb-imap-result" role="status"></output>
+  </div>
+  {% endif %}
+</section>
+{% endmacro %}
+<div class="mailbox">
+  <a href="{{ settings_url('email-accounts') }}">← Contas de e-mail</a>
+  {% set provider = request.form.get('provider', saved.get('provider',request.args.get('provider','smtp'))) %}
+  <header><h1>{{ title }}</h1><span id="mb-provider-label">{{ "SendGrid API" if provider=="sendgrid" else "Resend API" if provider=="resend" else "Postal API" if provider=="postal" else "SMTP" }}</span></header>
+  <p>Atualize credenciais, limites ou assinatura. Deixe as senhas em branco para manter os valores atuais.</p>
+  {% if error %}<p class="mb-error" role="alert">{{ error }}</p>{% endif %}
+  <form id="mb-form" method="post" action="{{ url_for('mail_accounts.save',key=account.id) }}"
+        data-test="{{ url_for('mail_accounts.test_send') }}" data-clean="{{ url_for('mail_accounts.preview') }}" autocomplete="off">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="mailbox" value="1">
+    <input type="hidden" name="account_id" value="{{ account.id or '' }}">
+    <section>
+      <h2>Identidade do remetente</h2>
+      <div class="mb-grid">
+        <label class="mb-wide">Serviço de envio
+          <select name="provider" id="mb-provider">
+            <option value="smtp" {% if provider=='smtp' %}selected{% endif %}>SMTP</option>
+            <option value="sendgrid" {% if provider=='sendgrid' %}selected{% endif %}>SendGrid API</option>
+            <option value="resend" {% if provider=='resend' %}selected{% endif %}>Resend API</option>
+            <option value="postal" {% if provider=='postal' %}selected{% endif %}>Postal API</option>
+          </select>
+        </label>
+        {{ field('sender','Nome do remetente','Mari',value=account.sender,needed=true) }}
+        {{ field('address','E-mail','mari.tura@ativa.ai','email',account.address,true) }}
+        {{ field('reply_to','Responder para (opcional)','respostas@empresa.com','email',account.reply_to) }}
+        <label class="mb-wide">Domínio de rastreamento
+          <select id="mb-domain" name="tracking_domain">
+            <option value="">Usar domínio padrão do Sendra</option>
+            {% for domain, verified in tracking_options.items() %}
+              <option value="{{ domain }}" {% if domain == selected_domain %}selected{% endif %}>{{ domain }} · {{ 'Ativo' if verified else 'Pendente' }}</option>
+            {% endfor %}
+          </select>
+          <small><a href="{{ url_for('tracking.index') }}">Gerenciar domínios em Tracking</a>. Até a validação, os envios usam o domínio padrão.</small>
+        </label>
+      </div>
+      <p>Campanhas e sequências enviadas por esta conta usarão o domínio selecionado nos links de abertura, cliques e descadastro. Padrão: {{ default_domain }}.</p>
+      {% if not account.id %}<label class="mb-check"><input name="default" type="checkbox" value="yes"> Definir como padrão</label>{% endif %}
+    </section>
+    <div id="mb-outgoing">
+      <fieldset id="mb-smtp" {% if provider!='smtp' %}hidden disabled{% endif %}>
+      {{ server('smtp','Correio de saída (SMTP)','smtp.sendgrid.net',587,'apikey','starttls') }}
+      </fieldset>
+      <fieldset id="mb-sendgrid" {% if provider!='sendgrid' %}hidden disabled{% endif %}>
+        <section>
+          <h2>SendGrid API</h2>
+          <label>Chave de API do SendGrid
+            <input name="sendgrid_api_key" type="password" autocomplete="new-password" maxlength="256"
+                   spellcheck="false" autocapitalize="none" placeholder="{{ '••••••••' if saved.sendgrid_password else 'SG.…' }}"
+                   {% if not saved.sendgrid_password %}required{% endif %}>
+          </label>
+          {% if saved.sendgrid_password %}<p>Deixe em branco para manter a chave salva ou cole uma nova para substituí-la.</p>{% endif %}
+          <p>Use uma chave com permissão Mail Send e um remetente verificado no SendGrid.</p>
+        </section>
+      </fieldset>
+      <fieldset id="mb-resend" {% if provider!='resend' %}hidden disabled{% endif %}>
+        <section>
+          <h2>Resend API</h2>
+          <label>Chave de API do Resend
+            <input name="resend_api_key" type="password" autocomplete="new-password" maxlength="256"
+                   spellcheck="false" autocapitalize="none" placeholder="{{ '••••••••' if saved.resend_password else 're_…' }}"
+                   {% if not saved.resend_password %}required{% endif %}>
+          </label>
+          {% if saved.resend_password %}<p>Deixe em branco para manter a chave salva ou cole uma nova para substituí-la.</p>{% endif %}
+          <p>Use uma chave com permissão de envio e um endereço de um domínio verificado no Resend.</p>
+        </section>
+      </fieldset>
+      <fieldset id="mb-postal" {% if provider!='postal' %}hidden disabled{% endif %}>
+        <section>
+          <h2>Postal API</h2>
+          <label>Servidor Postal
+            <input name="postal_host" value="{{ request.form.get('postal_host', saved.postal_host or '') }}"
+                   placeholder="postal.empresa.com" autocomplete="off" spellcheck="false" required>
+          </label>
+          <label>Chave de API do Postal
+            <input name="postal_api_key" type="password" autocomplete="new-password" maxlength="256"
+                   spellcheck="false" autocapitalize="none" placeholder="{{ '••••••••' if saved.postal_password else 'Cole a chave do servidor' }}"
+                   {% if not saved.postal_password %}required{% endif %}>
+          </label>
+          {% if saved.postal_password %}<p>Deixe em branco para manter a chave salva ou cole uma nova para substituí-la.</p>{% endif %}
+          <p>Use o domínio HTTPS do painel e a chave de API criada em Credentials no Postal.</p>
+        </section>
+        <section>
+          <h2>Webhook de bounces</h2>
+          {% if postal_webhook %}
+          <label>Link do webhook
+            <input type="text" id="mb-webhook" readonly value="{{ postal_webhook }}" spellcheck="false">
+          </label>
+          <button type="button" class="btn" id="mb-copy-webhook">Copiar link</button>
+          <span id="mb-copy-status" role="status"></span>
+          {% else %}
+          <p>Salve a conta para gerar o link exclusivo do webhook.</p>
+          {% endif %}
+          <p>No Postal, abra Webhooks e cole o link. Selecione MessageDeliveryFailed e MessageBounced. Mantenha o link em sigilo.</p>
+        </section>
+      </fieldset>
+    </div>
+    <section>
+      <h2>Teste de envio</h2>
+      <div class="mb-test">
+        {{ field('test_recipient','Destinatário do teste','contato@empresa.com','email') }}
+        <button type="button" class="btn" id="mb-test"><i data-lucide="send"></i>Testar disparo</button>
+      </div>
+      <p>Envia um e-mail com a configuração atual sem salvar a conta.</p>
+      <output id="mb-result" role="status"></output>
+    </section>
+    {{ server('imap','Correio recebido (IMAP)','nspro21.hostgator.com.br',993,'mari.tura@ativa.ai','ssl') }}
+    <section>
+      <h2>Limite de envio diário</h2>
+      {{ field('daily_limit','Limite diário de envio',type='number',value=account.daily_limit or 500,needed=true) }}
+      <p>Nas sequências, esta caixa divide o limite entre os horários permitidos pelo calendário de envio.</p>
+    </section>
+    <section>
+      <h2>Assinatura (HTML)</h2>
+      <div class="mb-editor">
+        <div class="mb-toolbar" role="toolbar" aria-label="Formatação">
+          <select id="mb-block" aria-label="Formato de texto"><option value="p">Paragraph</option><option value="h2">Título</option><option value="h3">Subtítulo</option></select>
+          {% for cmd, label, hint in [('undo','↶','Desfazer'),('redo','↷','Refazer'),('bold','B','Negrito'),('italic','I','Itálico'),('underline','U','Sublinhado'),('strikeThrough','S','Tachado'),('justifyLeft','⇤','Alinhar à esquerda'),('justifyCenter','≡','Centralizar'),('justifyRight','⇥','Alinhar à direita'),('insertUnorderedList','• List','Lista'),('insertOrderedList','1. List','Lista numerada'),('blockquote','Quote','Citação'),('code','</>','Código'),('createLink','Link','Inserir link'),('insertHorizontalRule','—','Linha'),('removeFormat','Clear','Limpar formatação')] %}
+          <button type="button" data-command="{{ cmd }}" title="{{ hint }}" aria-label="{{ hint }}">{{ label }}</button>
+          {% endfor %}
+          <button id="mb-html" type="button" aria-pressed="false">HTML</button>
+        </div>
+        <div contenteditable="true" id="mb-visual" role="textbox" aria-label="Assinatura" aria-multiline="true">{{ saved.signature|default('')|safe }}</div>
+        <textarea name="signature" id="mb-source" aria-label="Código HTML da assinatura" hidden maxlength="32000">{{ saved.signature or '' }}</textarea>
+      </div>
+      <select id="mb-vars" aria-label="Inserir variável">
+        <option value="">Insert Variable...</option>
+        {% for key in tokens %}<option value="{{ key }}">{{ '{' ~ key ~ '}' }}</option>{% endfor %}
+      </select>
+    </section>
+    <section>
+      <h2>Texto de descadastro</h2>
+      <p>Escreva a frase completa. Se usar “Descadastrar-se”, essa expressão será transformada no link, sem repetição.</p>
+      <textarea name="unsubscribe" rows="2" maxlength="600" placeholder="Não quer mais receber estes e-mails?">{{ request.form.get('unsubscribe', saved.get('unsubscribe','Não quer mais receber estes e-mails?')) }}</textarea>
+      <p id="mb-preview"></p>
+    </section>
+    <footer><a class="btn" href="{{ settings_url('email-accounts') }}">Cancelar</a><button class="btn primary" type="submit">Salvar conta</button></footer>
+  </form>
+</div>
+{% endblock %}
+{% block scripts %}<script defer src="{{ url_for('static',filename='js/mailbox.js',v='tracking-select') }}"></script>{% endblock %}

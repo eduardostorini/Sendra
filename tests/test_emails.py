@@ -45,7 +45,7 @@ def test_custom_field_campaign_variables(client):
     assert "already exists" in client.post(url, data={"label": "Codigo VIP 2"}, follow_redirects=True).text
     assert "reserved" in client.post(url, data={"label": "First name"}, follow_redirects=True).text
     assert 'value="codigo_vip_2"' in client.get("/s/campaigns/new").text
-    assert "codigo_vip_2" in client.get("/s/drip-campaign").text
+    assert "codigo_vip_2" in client.get("/s/drip-campaign?new=1").text
     assert 'name="custom.codigo_vip_2"' in client.get("/s/contacts/new").text
     person = {"email": "abel@example.org", "custom.codigo_vip_2": "VIP <A>"}
     created = client.post("/s/contacts/new", data=person)
@@ -108,7 +108,55 @@ def test_campaign_test_email(client, monkeypatch):
         assert CampaignDelivery.query.count() == 0
 
 
+def test_send_group_across_campaigns_and_lists(client, monkeypatch):
+    from app.modules.emails import delivery
+    from app.modules.emails.models import CampaignDelivery, SendGroup
+    from app.modules.segments.models import Membership, Segment
+
+    client.application.config["SMTP_HOST"] = "mock"
+    batches = []
+    monkeypatch.setattr(delivery.deliver_list, "delay", batches.append)
+    for name in ("Launch", "Other"):
+        assert client.post("/s/send-group", data={"name": name}).status_code == 303
+    assert "Launch" in client.get("/s/send-group").text
+    first, second = [save(client, draft_data(), "/s/campaigns/save").json for _ in range(2)]
+    with client.application.app_context():
+        group, other = [g.id for g in SendGroup.query.order_by(SendGroup.id)]
+        hidden = SendGroup(workspace_id="another", name="Private")
+        a, b = Segment(name="A"), Segment(name="B")
+        one, two = Contact(email="one@example.org"), Contact(email="two@example.org")
+        db.session.add_all([a, b, one, two, hidden])
+        db.session.flush()
+        for segment, person in ((a, one), (b, one), (b, two)):
+            db.session.add(Membership(segment_id=segment.id, contact_id=person.id))
+        source, target, foreign = a.id, b.id, hidden.id
+        db.session.commit()
+
+    def review(draft, segment, key, **extra):
+        return client.post(draft["url"] + "/send-list", data=dict(
+            revision=draft["revision"], segment=segment, send_group=key, **extra))
+
+    assert "Private" not in client.get(first["url"]).text
+    assert review(first, source, foreign).status_code == 400
+    preview = review(first, source, group).json
+    assert review(first, source, other, confirmation=preview["confirmation"]).status_code == 409
+    assert review(first, source, group, confirmation=preview["confirmation"]).status_code == 202
+    assert len(batches) == 1
+    for state in ("Queued", "Paused", "Sending", "Sent", "Failed", "Cancelled"):
+        with client.application.app_context():
+            job = CampaignDelivery.query.one()
+            assert job.send_group_id == group
+            job.status = state
+            db.session.commit()
+        result = review(second, target, group).json
+        excluded = int(state not in ("Failed", "Cancelled"))
+        assert (result["count"], result["group_skipped"]) == (2 - excluded, excluded)
+        assert review(second, target, other).json["count"] == 2
+    assert len(batches) == 1
+
+
 def test_campaign_list_delivery(client, monkeypatch):
+    client.application.config.update(CAMPAIGN_PUBLIC_URL="https://example.org", CAMPAIGN_EVENT_TOKEN="test")
     from app.modules.emails import delivery
     from app.modules.segments.models import Membership, Segment, SegmentAttributes
 
@@ -138,13 +186,62 @@ def test_campaign_list_delivery(client, monkeypatch):
     assert client.post(url, data={**data, "confirmation": "stale"}).status_code == 409
     assert not jobs
     data["confirmation"] = review["confirmation"]
-    assert client.post(url, data=data).status_code == 202
+    queued = client.post(url, data=data)
+    assert queued.status_code == 202
+    progress = saved["url"] + "/progress?batch=" + queued.json["batch"]
+    assert "Progresso do envio" in client.get(progress).text
+    live = progress + "&live=1"
+    assert client.get(live).json["counts"] == {"Queued": 1}
+    assert client.get(saved["url"] + "/progress?batch=missing").status_code == 404
     assert client.post(url, data=data).status_code == 400
+    assert "Queued or sending: 1" in client.post(url, data={"revision": data["revision"], "segment": data["segment"]}).json["problem"]
+    control = saved["url"] + "/control/"
+    assert client.post(control + "pause", data=data).status_code == 303
+    assert client.get(live).json["counts"] == {"Paused": 1}
+    with client.application.app_context():
+        delivery.deliver_list.run(jobs[0])
+    assert not messages and "Paused" in client.get("/s/campaigns").text
+    edited = save(client, dict(draft_data(), revision=data["revision"], subject="Welcome to {plan_code|our list}"),
+                  saved["url"] + "/save").json
+    data["revision"] = edited["revision"]
+    assert client.post(control + "resume", data=data).status_code == 303
     with client.application.app_context():
         delivery.deliver_list.run(jobs[0])
         delivery.deliver_list.run(jobs[0])
+    preview = client.post(url, data={"revision": data["revision"], "segment": data["segment"]}).json
+    assert preview["count"] == 0 and "Already sent: 1" in preview["problem"]
+    report = client.get(live)
+    assert report.json["counts"] == {"Sent": 1}
+    assert report.json["recipients"] == [{"email": "subscribed@example.org", "status": "Sent"}]
+    assert "no-store" in report.headers["Cache-Control"]
     assert len(messages) == 1 and b"To: subscribed@example.org" in messages[0]
     assert b"Subject: Welcome to Gold" in messages[0]
+    message = BytesParser(policy=policy.default).parsebytes(messages[0])
+    html = message.get_body(("html",)).get_content()
+    path = "/campaign-events/" + message["Message-ID"].split("@")[0].split("-")[1]
+    assert path + "/open.gif" in html
+    for _ in range(2):
+        assert client.get(path + "/open.gif").status_code == 200
+        assert client.get(path + "/0").status_code == 302
+    for event in ("reply", "bounce"):
+        payload = dict(event=event, message_id=message["Message-ID"], recipient="subscribed@example.org")
+        assert client.post("/campaign-events/feedback", json=payload).status_code == 403
+        assert client.post("/campaign-events/feedback", json=payload,
+                           headers={"Authorization": "Bearer test"}).status_code == 204
+    table = client.get("/s/campaigns").text
+    assert '<td>1</td><td>1</td><td>0</td>' in table
+    assert table.count('title="1 / 1">100.0%</td>') == 4
+
+
+def test_cancel_campaign_keeps_history(client):
+    assert '<td>0</td><td>0</td><td>0</td>' not in client.get("/s/campaigns").text
+    saved = save(client, draft_data(), "/s/campaigns/save").json
+    assert '<td>0</td><td>0</td><td>0</td>' in client.get("/s/campaigns").text
+    url = saved["url"]
+    data = dict(revision=saved["revision"])
+    assert client.post(url + "/control/cancel", data=data).status_code == 303
+    assert "Cancelled" in client.get("/s/campaigns").text
+    assert client.post(url + "/send-list", data={"revision": data["revision"] + 1}).status_code == 409
 
 
 def test_campaign_builder_and_separate_drafts(client):

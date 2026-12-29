@@ -146,13 +146,12 @@ def test_pause_remove_and_draft_notifications(setup, monkeypatch):
     for row in PointRun.query.filter_by(status="Needs setup").all():
         assert client.post(base + f"/runs/{row.id}/retry").status_code == 303
         tasks.deliver_trigger.run(row.id)
-    assert smtp.send_message.call_count == 2
-    assert {str(call.args[0]["To"]) for call in smtp.send_message.call_args_list} == {
-        "user@example.org",
-        "lia@example.org",
-    }
-    assert contact_balance(key) == "26"
-    assert PointRun.query.filter_by(status="Sent").count() == 2
+    # An opt-out persists across retries. Internal alerts have a separate recipient.
+    assert smtp.send_message.call_count == 1
+    assert str(smtp.send_message.call_args.args[0]["To"]) == "user@example.org"
+    assert PointRun.query.filter_by(action="email.send",status="Skipped").count() == 1
+    assert contact_balance(key) == "25"
+    assert PointRun.query.filter_by(status="Sent").count() == 1
     assert client.post(path + "delete", data={"revision": saved.revision}).status_code == 303
 
 

@@ -1,0 +1,16 @@
+<template id="segment-rule">
+  <div class="rule">
+    <select name="field" aria-label="Filter field">
+      {% for group,fields in groups.items() %}
+        <optgroup label="{{ group }}">
+          {% for key,label in fields.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+        </optgroup>
+      {% endfor %}
+    </select>
+    <select name="operator" aria-label="Operator"></select>
+    <span class="rule-value"></span>
+    <button type="button" class="icon-btn" aria-label="Remove filter">×</button>
+  </div>
+</template>
+<script id="segment-data" type="application/json">{{ dict(rules=rules|default([]), kinds=kinds, operators=operators, sources=names)|tojson }}</script>
+<script defer src="{{ url_for('static',filename='js/segment-rules.js') }}"></script>

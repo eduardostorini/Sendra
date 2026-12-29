@@ -1,4 +1,19 @@
 #flow {--tone:var(--orange);color:var(--text)}
+#automation-list h1 {font-size:26px;letter-spacing:-.8px;margin:0}
+.automation-list-head {display:flex;align-items:center;justify-content:space-between;gap:18px;margin-bottom:22px}
+.automation-list-head p {color:var(--muted);margin:7px 0 0}
+.automation-table .table-scroll {max-height:calc(100dvh - 190px)}
+.automation-name {display:block;font-weight:650;font-size:13px;max-width:280px;overflow:hidden;text-overflow:ellipsis}
+.automation-table td>small {display:block;color:var(--muted);font-size:9px;margin-top:4px}
+.automation-status {display:inline-flex;padding:5px 9px;border-radius:99px;font-size:10px;font-weight:650}
+.automation-status.active {color:#15803d;background:#f0fdf4}
+.automation-status.paused {color:#a16207;background:#fffbeb}
+.automation-status.cancelled {color:#6b7280;background:#f3f4f6}
+.automation-date {color:var(--muted);font-size:11px}
+.automation-actions {display:flex;justify-content:flex-end;gap:6px}
+#flow .automation-actions .danger {color:#b42318}
+.automation-empty {height:180px;text-align:center;color:var(--muted)}
+.sr-only {position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 #flow button {cursor:pointer;color:inherit}
 #flow button:disabled {opacity:.4;cursor:default}
 #flow .btn.primary {background:var(--orange);color:white;border-color:var(--orange)}
@@ -16,6 +31,10 @@
 .flow-name option {background:var(--card)}
 .flow-name input {padding:4px 10px;border-left:1px solid var(--border);font-weight:600;width:min(240px,42vw)}
 .flow-tools {flex-wrap:wrap}
+.flow-schedule {display:flex;align-items:center;gap:8px;flex-wrap:wrap;width:100%;font-size:12px;color:var(--muted)}
+#flow-state.live {color:#109673;font-weight:600}
+#flow #flow-activate.live {background:var(--card);color:var(--text);border-color:var(--border)}
+#flow #flow-save[hidden] {display:none}
 #flow-state {font-size:12px;color:var(--muted);margin-right:5px}
 .flow-frame {
     display:grid;grid-template-columns:258px minmax(0,1fr);height:calc(100dvh - 205px);
@@ -75,8 +94,8 @@
 .flow-node-body strong {font-size:13px;margin-top:5px}
 .flow-node-body small {color:var(--tone);font-size:11px}
 .choose-start {border:1.5px dashed var(--orange);text-align:center;padding:11px;font-size:13px}
-.choose-start div {display:flex;gap:10px;justify-content:center;margin-top:8px}
-.choose-start .btn {height:32px;flex:1}
+.choose-start div {display:flex;gap:5px;justify-content:center;margin-top:8px}
+.choose-start .btn {height:32px;flex:1;gap:4px;padding:0 6px;font-size:12px}
 .choose-start svg {color:var(--orange)}
 #flow .flow-input,#flow .flow-port {
     position:absolute;border:2px solid var(--tone);border-radius:16px;
@@ -113,6 +132,28 @@
 }
 #flow-config a {color:var(--orange)}
 #flow-config .flow-tools {justify-content:space-between}
+#flow-settings.has-filters {width:min(580px,calc(100% - 24px));max-height:calc(100% - 24px)}
+.has-filters .segment-actions {display:flex;align-items:center;justify-content:space-between;gap:8px}
+.has-filters h2 {font-size:14px;margin:0}
+#flow-config .segment-actions select {width:auto;font-weight:600}
+.flow-filter-help {color:var(--muted);font-size:12px;line-height:1.5;margin:12px 0}
+#flow-config .rule {
+    position:relative;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+    gap:8px;background:var(--bg);padding:12px 46px 12px 12px;
+    border-radius:10px;border:1px solid var(--border);margin:8px 0
+}
+#flow-config .rule-value {display:contents}
+#flow-config .rule :is(select,input) {background:var(--card);font-size:13px;min-width:0;margin:0}
+#flow-config .rule [name=field] {grid-column:1/-1;font-weight:600}
+#flow-config .rule input[type=hidden] {display:none}
+#flow-config .rule .icon-btn {position:absolute;top:14px;right:7px;font-size:20px;width:32px;height:32px}
+#flow-config .rule .icon-btn:hover {color:#d54835}
+#flow-config #add-rule {color:var(--orange);font-weight:600}
+#flow-settings.has-filters .flow-tools {position:sticky;bottom:0;background:var(--card);padding:12px 0;border-top:1px solid var(--border)}
+@media(max-width:760px) {
+    #flow-config .rule {grid-template-columns:minmax(0,1fr)}
+    #flow-config .segment-actions {flex-wrap:wrap}
+}
 #flow-run {margin:auto;padding:22px;background:var(--card);color:inherit;border:1px solid var(--border);border-radius:16px;width:min(420px,92vw)}
 #flow-run::backdrop {background:#13203966}
 #flow-run p,#flow-run small {font-size:12px;color:var(--muted);display:block;overflow-wrap:anywhere}
@@ -123,6 +164,7 @@
     .flow-block>svg {display:none}
 }
 @media(max-width:720px) {
+    .automation-list-head {align-items:flex-start}.automation-list-head p {max-width:230px}
     .flow-frame {display:flex;flex-direction:column;height:76dvh}
     #flow-library-panel {height:155px;border-bottom:1px solid var(--border)}
     #flow-library-panel .flow-panel-head {display:none}
