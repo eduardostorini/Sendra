@@ -103,7 +103,7 @@
             const snapshot = new DOMParser().parseFromString(await response.text(), 'text/html');
             if (!snapshot.querySelector('.check-panel')) throw new Error();
             // Keep the search field, focus and horizontal scroll position intact.
-            for (const selector of ['.check-stats', 'header h2', 'header p', 'tbody', 'footer']) {
+            for (const selector of ['.validation-progress', '.check-stats', 'header h2', 'header p', 'tbody', 'footer']) {
                 const current = results.querySelector(selector);
                 const next = snapshot.querySelector(selector);
                 if (!current.isEqualNode(next)) current.replaceWith(next);

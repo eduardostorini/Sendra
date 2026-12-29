@@ -1,6 +1,6 @@
-{% extends 'layouts/base.html' %}{% set title=contact.full_name %}{% block content %}{% from 'contacts/_email_ip.html' import email_ip, attribution %}<div class="detail-head"><a data-pressure="{{contact.id}}" class="sat-mark" href="/s/saturation/contacts?person={{contact.id}}&q={{contact.id}}">Commercial pressure</a><a href="{{ url_for('contacts.list_contacts') }}"><i data-lucide="arrow-left"></i>Contacts</a><div><a class="btn" href="{{ url_for('contacts.edit',contact_id=contact.id) }}"><i data-lucide="pencil"></i>Edit</a>{% if contact.deleted_at %}<form class="inline" method="post" action="{{ url_for('contacts.restore',contact_id=contact.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn primary">Restore contact</button></form>{% endif %}</div></div><div class="contact-profile"><aside class="profile-card"><div class="profile-avatar">{{ contact.initials }}</div><h1>{{ contact.full_name }}</h1><p>{{ contact.job_title or 'No job title' }}{% if contact.company_name %} at <b>{{ contact.company_name }}</b>{% endif %}</p>
+{% extends 'layouts/base.html' %}{% set title=contact.full_name %}{% block content %}{% from 'contacts/_phone.html' import phones %}{% from 'contacts/_email_ip.html' import email_ip, attribution %}<div class="detail-head"><a data-pressure="{{contact.id}}" class="sat-mark" href="/s/saturation/contacts?person={{contact.id}}&q={{contact.id}}">Commercial pressure</a><a href="{{ url_for('contacts.list_contacts') }}"><i data-lucide="arrow-left"></i>Contacts</a><div><a class="btn" href="{{ url_for('contacts.edit',contact_id=contact.id) }}"><i data-lucide="pencil"></i>Edit</a>{% if contact.deleted_at %}<form class="inline" method="post" action="{{ url_for('contacts.restore',contact_id=contact.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn primary">Restore contact</button></form>{% endif %}</div></div><div class="contact-profile"><aside class="profile-card"><div class="profile-avatar">{{ contact.initials }}</div><h1>{{ contact.full_name }}</h1><p>{{ contact.job_title or 'No job title' }}{% if contact.company_name %} at <b>{{ contact.company_name }}</b>{% endif %}</p>
 {% include 'contacts/_lifecycle.html' %}
-<hr><dl><dt><i data-lucide="mail"></i>Email</dt><dd>{{ contact.email or 'No email' }}</dd><dt><i data-lucide="phone"></i>Phone</dt><dd>{{ contact.phone or contact.mobile_phone or 'Not provided' }}</dd><dt><i data-lucide="map-pin"></i>Location</dt><dd>{{ [contact.city,contact.state,contact.country]|select|join(', ') or 'Not provided' }}</dd><dt><i data-lucide="building-2"></i>Company</dt><dd>
+<hr><dl><dt><i data-lucide="mail"></i>Email</dt><dd>{{ contact.email or 'No email' }}</dd><dt><i data-lucide="phone"></i>Phone</dt><dd>{{ phones(contact, 'Not provided') }}</dd><dt><i data-lucide="map-pin"></i>Location</dt><dd>{{ [contact.city,contact.state,contact.country]|select|join(', ') or 'Not provided' }}</dd><dt><i data-lucide="building-2"></i>Company</dt><dd>
 {% if company_key %}
   <a class="company-contacts" href="{{ url_for('companies.list_companies', company=company_key) }}">
     <b>{{ contact.company_name or contact.business_domain }}</b>
@@ -10,6 +10,20 @@
   {{ contact.company_name or contact.business_domain or 'Not provided' }}
 {% endif %}
 </dd></dl>{% if contact.linkedin or contact.twitter %}<div class="socials">{% if contact.linkedin %}<button type="button" class="btn compact" id="show-linkedin" aria-haspopup="dialog" aria-controls="linkedin-card"><i data-lucide="linkedin"></i>LinkedIn</button>{% endif %}{% if contact.twitter %}<a href="{{ contact.twitter }}"><i data-lucide="twitter"></i></a>{% endif %}</div>{% endif %}</aside><div class="profile-history">
+  {% if not contact.deleted_at %}
+  <link rel="stylesheet" href="{{ url_for('static',filename='css/deals.css',v='person-1') }}">
+  <section id="contact-tasks" class="deals-space deal-panel" style="scroll-margin-top:85px">
+    {% with task_create=url_for('contacts.contact_task',contact_id=contact.id) %}
+      {% include 'partials/tasks.html' %}
+    {% endwith %}
+    {% for deal in related_deals if deal.id in deal_tasks %}
+      {% if loop.first %}<h3>Open tasks in related deals</h3>{% endif %}
+      <a class="btn compact" href="{{ url_for('deals.detail',deal_id=deal.id,_anchor='history') }}">
+        <i data-lucide="list-checks"></i>{{ deal.name }} ({{ deal_tasks[deal.id] }})
+      </a>
+    {% endfor %}
+  </section>
+  {% endif %}
   {% include 'contacts/_notes.html' %}
   <section class="timeline-card"><div class="card-title"><div><h2>Activity timeline</h2><p>Every interaction with this contact.</p>{% if contact.activities|selectattr("type", "in", ["tracking_open","tracking_click"])|first %}{{ attribution() }}{% endif %}</div></div>
   <div class="timeline">{% for event in contact.activities %}<article><span class="timeline-icon"><i data-lucide="{{ 'notebook-pen' if event.type=='note_added' else 'user-plus' if event.type=='created' else 'pencil' if event.type=='updated' else 'activity' }}"></i></span><div><b>{{ event.description }}{% if event.metadata_json and 'points' in event.metadata_json %} · {{ '+' if event.metadata_json.points|float > 0 }}{{ event.metadata_json.points }} pts{% endif %}</b>{% if event.type in ("tracking_open","tracking_click") and event.metadata_json.ip %}<p>{{ email_ip(event) }}</p>{% endif %}<p>{{ event.source }} · {{ (event.created_at|browser_time).strftime('%b %d, %Y at %H:%M') }}</p></div></article>{% else %}<div class="empty-mini">No activity recorded yet.</div>{% endfor %}</div></section>

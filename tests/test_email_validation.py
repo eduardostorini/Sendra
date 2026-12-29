@@ -15,6 +15,18 @@ from app.modules.contacts.services import save_contact
 
 @pytest.fixture
 def profile(monkeypatch):
+    from app.modules.contacts import validation_monitor as monitor
+    cache = Mock()
+    cache.set.return_value = True
+    cache.mget.return_value = (None, None)
+    monkeypatch.setattr(monitor, "broker", lambda: cache)
+
+    def execute(*, args, **options):
+        cache.get.return_value = args[-1].encode()
+        monitor.prepare_validation.run(*args)
+        cache.mget.return_value = (None, cache.eval.call_args.args[-1].encode())
+
+    monkeypatch.setattr(monitor.prepare_validation, "apply_async", execute)
     app = create_app(TestConfig)
     with app.app_context():
         db.create_all()
@@ -218,8 +230,9 @@ def test_periodic_email_validation_only_queues_due_contacts(profile, monkeypatch
     monkeypatch.setattr(tasks.validate_email_batch, "apply_async", queued)
     with client.application.app_context():
         schedule = client.application.config["CELERY"]["beat_schedule"]["validate-unverified-emails"]
-        assert schedule["task"] == tasks.schedule_email_validation.name and schedule["schedule"] == 300
-        assert schedule["options"] == {"expires": 300, "queue": "validation"}
+        assert schedule["task"] == tasks.schedule_email_validation.name
+        assert schedule["schedule"].minute == {0, 15, 30, 45}
+        assert schedule["options"] == {"expires": 900, "queue": "imports"}
         db.session.add_all([
             Contact(email="outside@example.org", workspace_id="other"),
             Contact(email="done@example.org", email_status="Valid"),
@@ -249,7 +262,7 @@ def test_validation_tasks_use_dedicated_queue(profile):
     routes = client.application.config["CELERY"]["task_routes"]
     assert routes[tasks.validate_contact_email.name] == {"queue": "validation"}
     assert routes[tasks.validate_email_batch.name] == {"queue": "validation"}
-    assert routes[tasks.schedule_email_validation.name] == {"queue": "validation"}
+    assert routes[tasks.schedule_email_validation.name] == {"queue": "imports"}
 
 
 def test_bulk_monitor_handles_unavailable_queue(profile, monkeypatch):
@@ -284,3 +297,18 @@ def test_validation_snapshot_rejects_expansion_and_ignores_changed_address(profi
         tasks.validate_email_batch.run(*queue.call_args.kwargs["args"])
         route.assert_not_called()
         assert Contact.query.filter_by(email="replaced@example.org").one().email_status == "Unverified"
+
+
+def test_start_only_dispatches_one_background_request(profile, monkeypatch):
+    from app.modules.contacts import validation_monitor as monitor
+    client, _, _ = profile
+    dispatch = Mock()
+    monkeypatch.setattr(monitor.prepare_validation, "apply_async", dispatch)
+    monkeypatch.setattr(monitor, "current_checks", Mock(side_effect=AssertionError("inline scan")))
+    monitor.broker().set.side_effect = [True, True, False]
+    for _ in range(2):
+        response = client.post("/s/settings/email-validation/start",
+                               data={"status": "Unverified", "q": "@example.org", "count": "234252"})
+        assert response.status_code == 303
+    dispatch.assert_called_once()
+    assert dispatch.call_args.kwargs["args"][:4] == ("default", "Unverified", "@example.org", 234252)

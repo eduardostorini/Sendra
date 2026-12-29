@@ -98,7 +98,7 @@ def identity(contact, attrs, ignored):
         return "cnpj:" + cnpj
     if attrs.get("company_id"):
         return "crm:" + str(attrs["company_id"])[:250]
-    for domain in (contact.business_domain or "", contact.email.rpartition("@")[2].lower().rstrip(".")):
+    for domain in (contact.business_domain or "", (contact.email or "").rpartition("@")[2].lower().rstrip(".")):
         if "." in domain and not ignored_company_domain(domain, ignored) and not ignored_company_domain(domain):
             return "domain:" + domain
     name = (contact.company_name or "").strip().lower()

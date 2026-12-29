@@ -4,12 +4,13 @@
   <input type="hidden" name="status" value="{{ status }}">
   <input type="hidden" name="q" value="{{ term }}">
   <div>
-    <button class="btn primary" name="count" value="{{ eligible }}" {{ 'disabled' if not eligible }}>
-      Validate Email · {{ '{:,}'.format(eligible) }}
+    <button class="btn primary" name="count" value="{{ 0 if preparing else eligible }}" {{ 'disabled' if preparing or not eligible }}>
+      {% if preparing %}Preparing checks...{% else %}Validate Email · {{ '{:,}'.format(eligible) }}{% endif %}
     </button>
     <span>All matching contacts across pages · Queued and running checks are skipped</span>
   </div>
 </form>
+<div class="validation-progress" role="status" aria-live="polite">{{ preparation }}</div>
 <div class="check-stats">
   {% for key in [''] + states %}
     <a href="{{ url_for(endpoint,status=key,q=term) }}" class="check-stat {{ key|lower|replace(' ','-') }}" {{ 'aria-current=page' if status==key }}>

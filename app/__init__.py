@@ -62,6 +62,8 @@ def create_app(config_object=Config):
     from .prospecting import models as _legacy_models  # Keep migration 0029 tables in metadata.
     from .mapleads import bp as mapleads_bp
     app.register_blueprint(mapleads_bp)
+    from .whatsapp import bp as whatsapp_bp
+    app.register_blueprint(whatsapp_bp)
     from .reports import reports
     app.add_url_rule("/s/reports", view_func=reports)
     from .notifications import notifications

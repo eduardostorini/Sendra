@@ -1,3 +1,4 @@
+{% from 'contacts/_phone.html' import phones %}
 {% from 'contacts/_email_ip.html' import email_ip, attribution %}
 {% if contacts %}<form action="{{ url_for('contacts.bulk') }}" method="post" data-contact-selection><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 {% if segment %}
@@ -28,6 +29,7 @@
   <a href="{{ url_for('segments.detail', segment_id=id) }}" title="{{ name }}">{{ name }}</a>
 {% endmacro %}
 {{ headers([('first_name','Contact'),('email_status','Email status'),('subscription_status','Subscription'),('points','Score Point'),('email','Email')], 'created_at',link) }}
+<th scope="col">Phone</th>
 {% if contact_lists is defined %}<th scope="col">Last email IP</th><th scope="col">Lists</th>{% endif %}
 {{ headers([('company_name','Company'),('job_title','Job title'),
             ('location','Location'),('lifecycle_status','Lifecycle status'),('created_at','Created')], 'created_at',link) }}
@@ -38,6 +40,7 @@
 {% endfor %}
 <td><a class="contact-score" href="{{ url_for('contacts.detail',contact_id=c.id,_anchor='contact-points') }}" title="View or edit score">{{ (c.point_total or 0)|point_value }}</a></td>
 <td>{% if c.email %}<div class="copy-cell"><span>{{ c.email }}</span><button type="button" onclick="copyText('{{ c.email }}')"><i data-lucide="copy"></i></button></div>{% else %}No email{% endif %}</td>
+<td>{{ phones(c) }}</td>
 {% if contact_lists is defined %}
 <td>
   {% if email_locations.get(c.id) %}{{ email_ip(email_locations[c.id]) }}{% else %}&mdash;{% endif %}

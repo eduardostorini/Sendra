@@ -175,6 +175,16 @@ class ContactActivity(db.Model):
     contact = db.relationship("Contact", back_populates="activities")
 
 
+class ContactTask(db.Model):
+    __tablename__ = "contact_tasks"
+    id = db.Column(db.Integer, primary_key=True)
+    contact_id = db.Column(db.String(36), db.ForeignKey("contacts.id", ondelete="CASCADE"), nullable=False, index=True)
+    body = db.Column(db.Text, nullable=False)
+    due_date = db.Column(db.Date, nullable=False)
+    completed_at = db.Column(db.DateTime(timezone=True))
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+
+
 class ContactNote(db.Model):
     __tablename__ = "contact_notes"
     id = db.Column(db.Integer, primary_key=True); contact_id = db.Column(db.String(36), db.ForeignKey("contacts.id", ondelete="CASCADE"), nullable=False)

@@ -9,7 +9,7 @@
     <div>
       <small>Settings / Email</small>
       <h1>Email Validation</h1>
-      <p>Every 5 minutes, Sendra queues up to 500 unverified emails per workspace. Inconclusive results are retried after 24 hours.</p>
+      <p>Every 15 minutes, Sendra automatically queues up to 500 unverified emails per workspace. Inconclusive results are retried after 24 hours.</p>
       <p>DNS and MX checks show whether a domain can receive email, not whether an individual mailbox exists.</p>
     </div>
     <span id="monitor-connection" role="status">Live</span>
@@ -18,4 +18,4 @@
 </div>
 </div>
 {% endblock %}
-{% block scripts %}<script defer src="{{ url_for('static',filename='js/monitor.js') }}"></script>{% endblock %}
+{% block scripts %}<script defer src="{{ url_for('static',filename='js/monitor.js', v='background-queue') }}"></script>{% endblock %}

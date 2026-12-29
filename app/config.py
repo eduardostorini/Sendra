@@ -26,7 +26,7 @@ class Config:
             "app.modules.contacts.tasks.sync_company_names": {"queue": "company-discovery"},
             "app.modules.contacts.tasks.validate_contact_email": {"queue": "validation"},
             "app.modules.contacts.tasks.validate_email_batch": {"queue": "validation"},
-            "app.modules.contacts.tasks.schedule_email_validation": {"queue": "validation"},
+            "app.modules.contacts.tasks.schedule_email_validation": {"queue": "imports"},
         },
         "beat_schedule": {
             "saturation-refresh": {"task":"app.saturation.refresh", "schedule":300.0, "options":{"expires":270}},
@@ -55,8 +55,9 @@ class Config:
             },
             "validate-unverified-emails": {
                 "task": "app.modules.contacts.tasks.schedule_email_validation",
-                "schedule": 300.0,
-                "options": {"expires": 300, "queue": "validation"},
+                # Prepare batches independently of the DNS validation backlog.
+                "schedule": crontab(minute="*/15"),
+                "options": {"expires": 900, "queue": "imports"},
             },
             "sync-missing-company-names": {
                 "task": "app.modules.contacts.tasks.sync_company_names",

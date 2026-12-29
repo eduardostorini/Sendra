@@ -1,4 +1,11 @@
 from datetime import timedelta
+from uuid import uuid4
+
+from celery import shared_task
+from redis.exceptions import RedisError
+from sqlalchemy import any_, cast, literal, String
+from sqlalchemy.dialects.postgresql import ARRAY
+from app.queue_data import broker
 
 from flask import Blueprint, flash, make_response, redirect, render_template, request, url_for
 from kombu.exceptions import OperationalError
@@ -49,13 +56,37 @@ def filtered_checks(checks, status, term):
     return rows
 
 
-def queue_checks(ids, eligible, maximum):
+def queue_checks(ids, eligible, maximum, report=None):
     """Recheck locked contacts, then publish the committed events in small batches."""
+    if db.engine.dialect.name == "postgresql":
+        # One server-side pass over the latest validation state for the locked IDs.
+        rows = select(
+            eligible.c.id, literal("email_validation"), literal("Sendra Worker"),
+            literal("Email validation queued"),
+            func.json_build_object(literal("state"), literal("Queued"), literal("email"), eligible.c.email),
+            literal(utcnow())
+        ).where(eligible.c.id == any_(cast(ids, ARRAY(String))))
+        stmt = ContactActivity.__table__.insert().from_select(
+            ["contact_id", "type", "source", "description", "metadata_json", "created_at"], rows
+        ).returning(ContactActivity.id)
+        events = db.session.scalars(stmt).all()
+        if len(events) > maximum:
+            db.session.rollback()
+            return None
+    else:
+        events = insert_checks(ids, eligible, maximum)
+        if events is None:
+            return None
+    return publish_checks(events, report)
+
+
+def insert_checks(ids, eligible, maximum):
     events = []
+    queued_at = utcnow()
     for offset in range(0, len(ids), DB_BATCH_SIZE):
         group = select(eligible.c.id, eligible.c.email).where(
             eligible.c.id.in_(ids[offset:offset + DB_BATCH_SIZE]))
-        records = [dict(contact_id=row.id, type="email_validation", source="Sendra Worker",
+        records = [dict(contact_id=row.id, created_at=queued_at, type="email_validation", source="Sendra Worker",
                         description="Email validation queued", metadata_json={"state": "Queued", "email": row.email})
                    for row in db.session.execute(group)]
         if len(events) + len(records) > maximum:
@@ -64,8 +95,14 @@ def queue_checks(ids, eligible, maximum):
         if records:
             insert = db.insert(ContactActivity).returning(ContactActivity.id)
             events.extend(db.session.scalars(insert, records).all())
+    return events
+
+
+def publish_checks(events, report):
     db.session.commit()
     for offset in range(0, len(events), BATCH_SIZE):
+        if report and offset % 2500 == 0:
+            report(offset, len(events))
         try:
             validate_email_batch.apply_async(args=(events[offset:offset + BATCH_SIZE],), retry=False)
         except OperationalError:
@@ -104,33 +141,90 @@ def schedule_checks(key):
     return submitted
 
 
-@monitor_bp.post("/start")
-def start():
-    status = request.form["status"].strip()
-    term = request.form["q"].strip()[:320]
-    target = url_for("validation_monitor.dashboard", status=status, q=term)
-    if status in BUSY:
-        return redirect(target, 303)
-    # Lock matching contacts in a consistent order, then recheck the latest state
-    # after any concurrent profile or monitor submission has committed.
-    checks = current_checks(utcnow()).c
+def prepare_checks(key, status, term, maximum, report):
+    checks = current_checks(utcnow(), key).c
     scope = filtered_checks(checks, status, term).where(checks.status.not_in(BUSY)).subquery()
-    locked = select(Contact.id).join(scope, Contact.id == scope.c.id).order_by(Contact.id).with_for_update(of=Contact)
+    locked = (select(Contact.id).join(scope, Contact.id == scope.c.id)
+              .order_by(Contact.id).limit(maximum + 1).with_for_update(of=Contact, skip_locked=True))
     ids = db.session.scalars(locked).all()
     if not ids:
-        flash("No matching emails are available for validation.", "info")
-        return redirect(target, 303)
-    checks = current_checks(utcnow()).c
-    eligible = filtered_checks(checks, status, term).where(checks.status.not_in(BUSY))
+        db.session.rollback()
+        return "No matching emails are available for validation."
+    if len(ids) > maximum:
+        db.session.rollback()
+        return "More emails now match this filter. Review the new count and try again."
+    checks = current_checks(utcnow(), key).c
+    eligible = filtered_checks(checks, status, term).where(checks.status.not_in(BUSY)).subquery()
+    submitted, available = queue_checks(ids, eligible, maximum, report)
+    if not available:
+        return f"Queue unavailable. {submitted:,} submitted. Retry the remaining emails."
+    return f"Queued {submitted:,} email checks."
+
+
+def job_keys(key):
+    return f"validation:preparing:{key}", f"validation:message:{key}"
+
+
+@shared_task(ignore_result=True, queue="imports")
+def prepare_validation(key, status, term, maximum, token):
+    cache = broker()
+    lock, message = job_keys(key)
+    if cache.get(lock) != token.encode():
+        return
+
+    def report(sent, total):
+        try:
+            cache.set(message, f"Submitting email checks: {sent:,} / {total:,}", ex=120)
+        except RedisError:
+            pass  # A progress update must never interrupt publishing committed events.
+
+    result = "Could not prepare checks. Review the queue before retrying."
+    try:
+        result = prepare_checks(key, status, term, maximum, report)
+    finally:
+        cache.eval("""
+            if redis.call('get', KEYS[1]) == ARGV[1] then
+                redis.call('set', KEYS[2], ARGV[2], 'EX', 120)
+                redis.call('del', KEYS[1])
+            end
+        """, 2, lock, message, token, result)
+
+
+@monitor_bp.post("/start")
+def start():
+    status = request.form.get("status", "").strip()[:40]
+    term = request.form.get("q", "").strip()[:320]
+    target = url_for("validation_monitor.dashboard", status=status, q=term)
     maximum = request.form.get("count", 0, type=int)
-    result = queue_checks(ids, eligible.subquery(), maximum)
-    if result is None:
-        flash("More emails now match this filter. Review the new count and try again.", "error")
-    elif not result[1]:
-        flash(f"Queue unavailable. {result[0]:,} submitted. Retry the remaining emails.", "error")
-    else:
-        flash(f"Queued {result[0]:,} email checks.", "success")
+    if status in BUSY or not 0 < maximum <= 2147483647:
+        return redirect(target, 303)
+    key = workspace_key()
+    lock, message = job_keys(key)
+    token = uuid4().hex
+    try:
+        cache = broker()
+        if cache.set(lock, token, nx=True, ex=3600):
+            try:
+                cache.set(message, "Preparing email checks in the background…", ex=3600)
+                prepare_validation.apply_async(args=(key, status, term, maximum, token),
+                                               retry=False, expires=3300)
+            except (OperationalError, RedisError, OSError):
+                cache.delete(lock, message)
+                raise
+        else:
+            flash("A validation request is already being prepared.", "info")
+    except (OperationalError, RedisError, OSError):
+        flash("Queue unavailable. Please try again.", "error")
     return redirect(target, 303)
+
+
+def preparation_status():
+    try:
+        running, message = broker().mget(job_keys(workspace_key()))
+        return bool(running), message.decode() if message else ""
+    except RedisError:
+        return False, "Could not refresh the validation queue."
+
 
 
 @monitor_bp.get("")
@@ -157,8 +251,9 @@ def dashboard():
     rows = rows.order_by((checks.status == "Checking").desc(), checks.created_at.desc().nullslast(),
                          checks.email, checks.id).limit(PAGE_SIZE).offset((page - 1) * PAGE_SIZE)
     template = "contacts/_monitor_results.html" if request.headers.get("X-Validation-Refresh") else "contacts/monitor.html"
+    preparing, preparation = preparation_status()
     response = make_response(render_template(
-        template, title="Email Validation", active="settings", now=now, states=options,
+        template, preparing=preparing, preparation=preparation, title="Email Validation", active="settings", now=now, states=options,
         counts=counts, total=total, rows=db.session.execute(rows).all(), matches=matches,
         page=page, pages=pages, term=term, status=status, eligible=eligible,
     ))

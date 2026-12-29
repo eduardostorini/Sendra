@@ -1,4 +1,40 @@
+x-sendra-env: &sendra-env
+      DATABASE_URL: postgresql+psycopg://sendra:${POSTGRES_PASSWORD:-sendra_dev}@postgres:5432/sendra
+      REDIS_URL: redis://redis:6379/0
+      COMPANY_SYNC_INTERVAL_SECONDS: ${COMPANY_SYNC_INTERVAL_SECONDS:-300}
+      SECRET_KEY: ${SECRET_KEY:-change-this-in-production}
+      UPLOAD_FOLDER: /app/uploads
+      POINTS_EVENT_TOKEN: ${POINTS_EVENT_TOKEN:-}
+      POINTS_WEBHOOK_URL: ${POINTS_WEBHOOK_URL:-}
+      POINTS_WEBHOOK_TOKEN: ${POINTS_WEBHOOK_TOKEN:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      CAMPAIGN_PUBLIC_URL: ${CAMPAIGN_PUBLIC_URL:-}
+      CAMPAIGN_EVENT_TOKEN: ${CAMPAIGN_EVENT_TOKEN:-}
+      SENDRA_IP_PROXY: ${SENDRA_IP_PROXY:-}
+      WEBSITE_TRUST_GEO_HEADERS: ${WEBSITE_TRUST_GEO_HEADERS:-0}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURITY: ${SMTP_SECURITY:-starttls}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
 services:
+  openwa:
+    image: ghcr.io/rmyndharis/openwa:0.42.1
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 60s
+    environment:
+      NODE_ENV: production
+      API_MASTER_KEY: ${SENDRA_OPENWA_KEY:-}
+      ENGINE_TYPE: baileys
+      BAILEYS_SYNC_FULL_HISTORY: 'true'
+      BAILEYS_MARK_ONLINE_ON_CONNECT: 'false'
+      BIND_HOST: 0.0.0.0
+      BODY_SIZE_LIMIT: 72mb
+      MEDIA_CONVERSION_ENABLED: 'true'
+      RATE_LIMIT_LONG_LIMIT: '30000'
+      RATE_LIMIT_MEDIUM_LIMIT: '600'
+    volumes:
+      - openwa_data:/app/data
   map-db:
     image: postgis/postgis:17-3.5
     environment:
@@ -121,24 +157,9 @@ services:
     restart: unless-stopped
     ports:
       - "17483:17483"
-    environment: &sendra-env
-      DATABASE_URL: postgresql+psycopg://sendra:${POSTGRES_PASSWORD:-sendra_dev}@postgres:5432/sendra
-      REDIS_URL: redis://redis:6379/0
-      COMPANY_SYNC_INTERVAL_SECONDS: ${COMPANY_SYNC_INTERVAL_SECONDS:-300}
-      SECRET_KEY: ${SECRET_KEY:-change-this-in-production}
-      UPLOAD_FOLDER: /app/uploads
-      POINTS_EVENT_TOKEN: ${POINTS_EVENT_TOKEN:-}
-      POINTS_WEBHOOK_URL: ${POINTS_WEBHOOK_URL:-}
-      POINTS_WEBHOOK_TOKEN: ${POINTS_WEBHOOK_TOKEN:-}
-      SMTP_HOST: ${SMTP_HOST:-}
-      CAMPAIGN_PUBLIC_URL: ${CAMPAIGN_PUBLIC_URL:-}
-      CAMPAIGN_EVENT_TOKEN: ${CAMPAIGN_EVENT_TOKEN:-}
-      SENDRA_IP_PROXY: ${SENDRA_IP_PROXY:-}
-      WEBSITE_TRUST_GEO_HEADERS: ${WEBSITE_TRUST_GEO_HEADERS:-0}
-      SMTP_PORT: ${SMTP_PORT:-587}
-      SMTP_SECURITY: ${SMTP_SECURITY:-starttls}
-      SMTP_USERNAME: ${SMTP_USERNAME:-}
-      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+    environment:
+      <<: *sendra-env
+      SENDRA_OPENWA_KEY: ${SENDRA_OPENWA_KEY:-}
     volumes:
       - uploads:/app/uploads
     depends_on:
@@ -265,6 +286,7 @@ volumes:
   map-cache:
   map-downloads:
   map-engine:
+  openwa_data:
 networks:
   mapnet:
 

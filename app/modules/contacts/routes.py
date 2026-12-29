@@ -1,6 +1,6 @@
 import csv, hashlib, io, json
 from datetime import datetime, timezone
-from flask import Blueprint, Response, flash, jsonify, redirect, render_template, request, url_for
+from flask import Blueprint, abort, Response, flash, jsonify, redirect, render_template, request, url_for
 from app.modules.directory_export import stream_csv
 from sqlalchemy.exc import IntegrityError
 from app.extensions import db, workspace_key
@@ -14,7 +14,9 @@ from .tasks import process_import, validate_contact_email
 from .email_validation import finish_check, last_check, pending
 from kombu.exceptions import OperationalError
 from .models import Contact, ContactActivity, ContactImport, ContactNote, GlobalSuppression
-from app.modules.deals.routes import contact_deals
+from app.modules.deals.routes import contact_deals, task_dates
+from app.modules.deals.models import DealTask
+from .models import ContactTask, utcnow
 from app.modules.companies.routes import company_key_for
 from .services import LIFECYCLE_STATUSES, contact_base, contact_columns, contact_page, contact_query, metrics, save_contact, soft_delete
 from app.modules.tables import query_link, suggestions
@@ -92,9 +94,54 @@ def detail(contact_id):
     if check and check.metadata_json.get("state") == "Superseded":
         check = None
     from ..points.routes import contact_points
+    today = browser_time(utcnow()).date()
+    tasks = ContactTask.query.filter_by(contact_id=contact.id).order_by(
+        ContactTask.completed_at.is_not(None), ContactTask.due_date, ContactTask.id).all()
+    deals = contact_deals(contact)
+    deal_tasks = dict(db.session.execute(db.select(DealTask.deal_id, db.func.count())
+        .where(DealTask.deal_id.in_([deal.id for deal in deals]), DealTask.completed_at.is_(None))
+        .group_by(DealTask.deal_id)).all()) if deals else {}
     return render_template("contacts/detail.html", contact=contact, point_info=contact_points(contact), active="contacts",
                            check=check, checking=pending(check), company_key=company_key_for(contact),
-                           memberships=memberships, available=available, notes=notes, related_deals=contact_deals(contact), **contact_fields(contact))
+                           memberships=memberships, available=available, notes=notes, related_deals=deals,
+                           tasks=tasks, today=today, due_options=task_dates(today), deal_tasks=deal_tasks,
+                           **contact_fields(contact))
+
+
+@contacts_bp.post("/<contact_id>/tasks")
+@contacts_bp.post("/<contact_id>/tasks/<int:task_id>")
+def contact_task(contact_id, task_id=None):
+    contact = Contact.query.filter_by(id=contact_id, workspace_id=workspace_key(),
+                                      deleted_at=None).with_for_update().first_or_404()
+    target = url_for(".detail", contact_id=contact.id, _anchor="contact-tasks")
+    if task_id is None:
+        task = ContactTask(contact_id=contact.id)
+        action = "create"
+    else:
+        task = ContactTask.query.filter_by(id=task_id, contact_id=contact.id).first_or_404()
+        action = request.form.get("action")
+    if action == "edit" or task_id is None:
+        body = request.form.get("body", "").strip()
+        allowed = {day.isoformat(): day for _, day in task_dates(browser_time(utcnow()).date())}
+        if task.due_date:
+            allowed[task.due_date.isoformat()] = task.due_date
+        due = allowed.get(request.form.get("due_date"))
+        if not body or len(body) > 10000 or not due:
+            flash("Enter a task and select a valid due date.", "error")
+            return redirect(target, 303)
+        task.body, task.due_date = body, due
+        db.session.add(task)
+    elif action == "delete":
+        db.session.delete(task)
+    elif action in ("complete", "reopen"):
+        if bool(task.completed_at) == (action == "complete"):
+            return redirect(target, 303)
+        task.completed_at = utcnow() if action == "complete" else None
+    else:
+        abort(400)
+    contact.updated_at = utcnow()
+    db.session.commit()
+    return redirect(target, 303)
 
 
 @contacts_bp.post("/<contact_id>/segments")

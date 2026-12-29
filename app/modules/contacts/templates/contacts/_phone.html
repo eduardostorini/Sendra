@@ -1,0 +1,16 @@
+{% macro phones(c, empty='—') %}
+  {% set phone=(c.phone or '')|trim %}
+  {% set mobile=(c.mobile_phone or '')|trim %}
+  {% if not phone and not mobile %}{{ empty }}{% endif %}
+  {% for field, value in [('phone',phone), ('mobile_phone',mobile)] %}
+    {% set number=whatsapp_phone(value) %}
+    {% if value and not (field=='mobile_phone' and (value==phone or (number and number==whatsapp_phone(phone)))) %}
+      {% if number %}
+        <a class="wa-contact-phone" href="{{ url_for('whatsapp.page', contact=c.id, field=field) }}" target="_blank" rel="noopener" title="Abrir conversa no WhatsApp · +{{ number }}" aria-label="WhatsApp {{ value }}" style="display:flex;align-items:center;gap:6px;white-space:nowrap;color:inherit;width:fit-content;padding:3px 0">
+          <svg width="18" height="18" style="flex:none;color:#079858" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M12 1a11 11 0 0 0-9.54 16.48L1 23l5.67-1.48A11 11 0 1 0 12 1Zm0 2a9 9 0 1 1-4.65 16.7l-.37-.23-3.19.84.83-3.12-.25-.4A9 9 0 0 1 12 3Z"/><path d="M8.3 6.9c-.5 0-1.8 1.1-1.8 2.8 0 2.5 3.5 6.9 7.6 7.8 1.8.4 3.4-.4 3.6-2.2.1-.5 0-.6-.4-.8l-2.5-1.2c-.4-.2-.6-.1-.8.2l-1 1.2c-.3.3-.6.1-1.1-.1a8.5 8.5 0 0 1-2.8-2.8c-.2-.4 0-.5.3-.9l.6-.8c.2-.3.1-.6 0-.8l-.9-2.1c-.1-.3-.4-.3-.8-.3Z"/></svg>
+          <span>{{ value }}</span>
+        </a>
+      {% else %}<div>{{ value }}</div>{% endif %}
+    {% endif %}
+  {% endfor %}
+{% endmacro %}

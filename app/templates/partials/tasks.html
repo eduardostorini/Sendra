@@ -1,0 +1,44 @@
+    {% set opened = tasks|rejectattr('completed_at')|list %}
+    <div class="task-heading">
+      <h2><i data-lucide="list-checks"></i> Tasks <span class="count-badge">{{ opened|length }} open</span></h2>
+      <button class="btn primary compact" data-task-new><i data-lucide="plus"></i>Add task</button>
+    </div>
+    <dialog id="task-editor" aria-labelledby="task-title">
+      <form method="post" class="deal-form" data-create="{{ task_create }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="edit">
+        <header><h2 id="task-title">Add task</h2><button type="button" data-close class="icon-btn" aria-label="Close">&times;</button></header>
+        <div class="form-body">
+          <label>Task<textarea name="body" required rows="4" maxlength="10000" placeholder="What needs to be done?"></textarea></label>
+          <label>Due date<select name="due_date" required>
+            {% for label, day in due_options %}
+              <option value="{{ day.isoformat() }}">{{ label }} &middot; {{ day.strftime('%d/%m/%Y') }}</option>
+            {% endfor %}
+          </select></label>
+        </div>
+        <footer><button type="button" class="btn" data-close>Cancel</button><button class="btn primary">Save task</button></footer>
+      </form>
+    </dialog>
+    {% for task in tasks %}
+      {% set state = 'done' if task.completed_at else 'late' if task.due_date < today else 'today' if task.due_date == today else 'upcoming' %}
+      {% if task.completed_at and (loop.first or not loop.previtem.completed_at) %}<h3>Completed ({{ tasks|length - opened|length }})</h3>{% endif %}
+      <article class="deal-task {{ state }}" data-due="{{ task.due_date.isoformat() }}">
+        <div class="task-copy">
+          <span class="task-date {{ state }}">
+            <i data-lucide="{{ 'circle-check' if task.completed_at else 'calendar-days' }}"></i>
+            {{ {'late':'Overdue','today':'Due today','upcoming':'Due','done':'Completed'}[state] }}
+            {{ (task.completed_at|browser_time).strftime('%d/%m/%Y') if task.completed_at else task.due_date.strftime('%d/%m/%Y') }}
+          </span>
+          <p class="deal-text">{{ task.body }}</p>
+        </div>
+        <form method="post" class="task-actions" action="{{ task_create ~ '/' ~ task.id }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="btn compact" name="action" value="{{ 'reopen' if task.completed_at else 'complete' }}">{{ 'Reopen' if task.completed_at else 'Complete' }}</button>
+          <button type="button" class="icon-btn" data-task-edit title="Edit task" aria-label="Edit task"><i data-lucide="pencil"></i></button>
+          <button class="icon-btn" name="action" value="delete" title="Delete task" aria-label="Delete task" onclick="return confirm('Delete this task permanently?')"><i data-lucide="trash-2"></i></button>
+        </form>
+      </article>
+    {% else %}
+      <p class="task-empty">No tasks yet. Add a task to plan your next step.</p>
+    {% endfor %}
+<script defer src="{{ url_for('static', filename='js/crm-tasks.js') }}"></script>

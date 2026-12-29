@@ -1,0 +1,61 @@
+{% extends 'layouts/base.html' %}
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static',filename='css/whatsapp.css', v='media-3') }}">
+<div id="wa" data-space="{{ space }}" data-destination='{{ destination|tojson }}'>
+  <section id="waPair">
+    <div class="waHero">
+      <span class="waLogo"><i data-lucide="message-circle"></i></span>
+      <h1>WhatsApp</h1>
+      <p>Conecte seu celular para conversar com seus contatos diretamente na Sendra.</p>
+      <ol><li>Abra o <b>WhatsApp</b> no celular.</li><li>Toque em <b>Menu</b> no Android ou <b>Configurações</b> no iPhone.</li><li>Escolha <b>Dispositivos conectados</b> e toque em <b>Conectar dispositivo</b>.</li><li>Aponte a câmera para o QR Code.</li></ol>
+      <small><i data-lucide="users"></i> As conversas ficarão disponíveis aos membros deste espaço de trabalho.</small>
+    </div>
+    <div class="waQrBox">
+      <div class="waQr"><img hidden id="waQr" alt="QR Code para conectar ao WhatsApp"><span class="waSpinner"></span></div>
+      <strong id="waState" role="status">Preparando conexão…</strong>
+      <button id="waRetry" hidden>Tentar novamente</button>
+      <small>Use apenas seu celular. Não compartilhe este código.</small>
+    </div>
+  </section>
+  <section id="waChat" hidden>
+    <aside>
+      <header><span class="waLogo"><i data-lucide="message-circle"></i></span><div class="waGrow"><b id="waMe">WhatsApp</b><small id="waPhone"></small></div>
+      <button id="waNew" title="Nova conversa"><i data-lucide="square-pen"></i></button>
+      <button id="waExit" title="Desconectar"><i data-lucide="log-out"></i></button></header>
+      <div class="waSearch"><input id="waFind" type="search" placeholder="Pesquisar nome ou número" aria-label="Pesquisar conversas"></div>
+      <div class="waTabs"><button data-tab="chats" class="sel">Conversas</button><button data-tab="contacts">Contatos</button><button data-tab="directory">Sendra</button></div>
+      <div id="waList"></div>
+    </aside>
+    <div class="waPane">
+      <div id="waWelcome"><i data-lucide="messages-square"></i><h2>Suas conversas</h2><p>Escolha uma conversa ou inicie uma nova pelo número.</p><button class="waPrimary" id="waBegin">Nova conversa</button></div>
+      <div id="waThread" hidden>
+        <header><button id="waBack" title="Voltar"><i data-lucide="arrow-left"></i></button>
+          <div id="waPeer" class="waGrow"></div><a id="waCRM" hidden target="_blank" rel="noopener"></a>
+          <button id="waLink" title="Vincular contato da Sendra"><i data-lucide="contact-round"></i></button>
+          <button id="waExpand" type="button" title="Expandir conversa" aria-label="Expandir conversa" aria-pressed="false"><i data-lucide="maximize-2"></i></button>
+          <button id="waLookup" title="Pesquisar mensagens"><i data-lucide="search"></i></button>
+        </header>
+        <input id="waQuery" type="search" hidden placeholder="Buscar nas mensagens carregadas">
+        <div id="waLog" role="log"></div>
+        <div id="waReply" hidden></div>
+        <div id="waRecording" hidden>
+          <button id="waDiscard" type="button" title="Descartar" aria-label="Descartar gravação"><i data-lucide="trash-2"></i></button>
+          <span class="waGrow" id="waTimer" role="status"></span>
+          <meter id="waLevel" min="0" max="1" value="0" aria-label="Nível do microfone"></meter>
+          <button class="waPrimary" type="button" id="waStop">Parar e ouvir</button>
+        </div>
+        <div id="waComposer">
+          <button id="waAttach" title="Anexar"><i data-lucide="paperclip"></i></button>
+          <button id="waEmoji" title="Emojis"><i data-lucide="smile"></i></button>
+          <textarea id="waText" maxlength="4096" rows="1" placeholder="Mensagem" aria-label="Mensagem"></textarea>
+          <button id="waMic" title="Gravar áudio"><i data-lucide="mic"></i></button>
+          <button id="waSend" class="waPrimary" title="Enviar"><i data-lucide="send"></i></button>
+        </div>
+      </div>
+    </div>
+  </section>
+  <dialog id="waModal"><header><b class="waGrow" id="waTitle"></b><button id="waClose" title="Fechar"><i data-lucide="x"></i></button></header><div id="waBody"></div></dialog>
+  <div id="waNotice" role="alert" hidden></div>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static',filename='js/whatsapp.js', v='media-3') }}" defer></script>{% endblock %}
