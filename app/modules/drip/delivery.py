@@ -1,5 +1,7 @@
 from datetime import datetime, timedelta
+import re
 import uuid
+from html import escape
 from app.queue_data import record, now as utc_now
 from ..emails.mailbox import configured, deliver_via, tracking_base
 from ..emails.footer import decorate
@@ -13,6 +15,7 @@ from sqlalchemy import select
 
 from app.extensions import db
 from ..contacts.models import Contact, ContactActivity, GlobalSuppression
+from ..contacts.company_sync import _contact_domain
 from ..contacts.validators import normalize_email
 from ..emails.message import clean_text, personalize, recipient_values
 from ..segments.models import SegmentAttributes
@@ -48,6 +51,7 @@ def compose(account, step, contact):
 def compose_with_thread(account, step, contact, previous, delivery=None):
     extra = db.session.get(SegmentAttributes, contact.id)
     values = recipient_values(contact, extra.attributes if extra else {})
+    values["domain"] = _contact_domain(contact.email, contact.company_domain, contact.website)
     message = EmailMessage()
     message["From"] = formataddr((account.sender, account.address))
     message["To"] = normalize_email(contact.email)
@@ -72,7 +76,12 @@ def compose_with_thread(account, step, contact, previous, delivery=None):
         raise ValueError("Empty personalized email")
     message["Subject"] = subject
     message.set_content(body)
-    decorate(message, account, contact, values, delivery)
+    rich = step.get("body_html")
+    if rich:
+        safe = {key: escape(str(value)) if value is not None else "" for key, value in values.items()}
+        rich = "".join(part if part.startswith("<") else personalize(part, safe)
+                       for part in re.split(r"(<[^>]*>)", rich))
+    decorate(message, account, contact, values, delivery, rich_body=rich)
     return message.as_bytes(), dict(id=message_id, subject=subject, references=references)
 
 

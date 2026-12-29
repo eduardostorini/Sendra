@@ -32,6 +32,9 @@
         </label>
         <button class="btn primary" type="submit">Entrar</button>
         {% else %}
+        <label>Código de acesso
+          <input type="password" name="keyword" autocomplete="off" required maxlength="128">
+        </label>
         {% set standalone = true %}
         {% include 'registration_fields.html' %}
         <button class="btn primary" type="submit">Criar conta</button>

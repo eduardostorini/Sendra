@@ -1,6 +1,7 @@
 import csv, hashlib, io, json
 from datetime import datetime, timezone
 from flask import Blueprint, Response, flash, jsonify, redirect, render_template, request, url_for
+from app.modules.directory_export import stream_csv
 from sqlalchemy.exc import IntegrityError
 from app.extensions import db, workspace_key
 from app.settings import browser_time
@@ -260,10 +261,33 @@ def bulk():
     flash(f"{len(contacts)} contacts updated.", "success"); return redirect(request.referrer or url_for("contacts.list_contacts"))
 
 
+EXPORT_FIELDS = ["first_name", "last_name", "email", "phone", "company_name", "job_title",
+                 "city", "country", "lifecycle_status", "email_status", "subscription_status", "lead_source"]
+
+
+@contacts_bp.post("/export/stream")
+def export_stream():
+    query = contact_query(request.args)
+    scope = request.form.get("scope")
+    if scope == "selected":
+        ids = request.form.getlist("contact_ids")
+        if not 1 <= len(ids) <= 500:
+            return jsonify(error="Select contacts to export."), 400
+        query = query.filter(Contact.id.in_(ids))
+    elif scope != "filtered":
+        return jsonify(error="Choose an export scope."), 400
+    query = query.with_entities(*(getattr(Contact, name) for name in EXPORT_FIELDS))
+
+    def load_rows():
+        return query.order_by(None).count(), query.yield_per(500)
+
+    return stream_csv(EXPORT_FIELDS, load_rows)
+
+
 @contacts_bp.get("/export/file")
 def export_file():
     fmt = request.args.get("format", "csv"); contacts = contact_query(request.args, include_deleted=False).yield_per(1000)
-    fields = ["first_name", "last_name", "email", "phone", "company_name", "job_title", "city", "country", "lifecycle_status", "email_status", "subscription_status", "lead_source"]
+    fields = EXPORT_FIELDS
     if fmt == "json":
         return Response(json.dumps([{f: getattr(c, f) for f in fields} for c in contacts], default=str), mimetype="application/json", headers={"Content-Disposition": "attachment; filename=sendra-contacts.json"})
     output = io.StringIO(); writer = csv.writer(output, delimiter="\t" if fmt == "tsv" else ","); writer.writerow(fields)

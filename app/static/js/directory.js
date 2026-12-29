@@ -9,7 +9,7 @@
         const selection = results.querySelector('[data-contact-selection]');
         if (!selection) return;
         const selectPage = selection.querySelector('[data-select-page]');
-        const boxes = selection.querySelectorAll('input[name="contact_ids"]');
+        const boxes = selection.querySelectorAll('input[name="contact_ids"], input[name="company_ids"]');
         let count = 0;
         for (const box of boxes) {
             if (togglePage) box.checked = selectPage.checked;
@@ -22,7 +22,7 @@
     }
 
     results.addEventListener('change', event => {
-        if (event.target.matches('[data-select-page], input[name="contact_ids"]')) {
+        if (event.target.matches('[data-select-page], input[name="contact_ids"], input[name="company_ids"]')) {
             updateSelection(event.target.matches('[data-select-page]'));
         }
     });
@@ -148,6 +148,10 @@
             if (quick.length) {
                 // Preserve the search inputs, focus and caret across table updates.
                 results.querySelector('tbody').replaceWith(next.querySelector('tbody'));
+                if (results.id === 'company-results') {
+                    results.querySelector('.contact-bulk-actions').replaceWith(next.querySelector('.contact-bulk-actions'));
+                    results.querySelector('[data-select-page]').disabled = !results.querySelector('tbody tr');
+                }
                 const headers = next.querySelectorAll('.sort-link');
                 results.querySelectorAll('.sort-link').forEach((link, i) => {
                     const replacement = headers[i];

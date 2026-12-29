@@ -21,6 +21,7 @@ def studio(monkeypatch):
     messages = []
     monkeypatch.setattr(delivery, "send_smtp", lambda raw: messages.append(BytesParser(policy=policy.default).parsebytes(raw)))
     monkeypatch.setattr(delivery, "today", lambda: date(2026, 12, 28))
+    monkeypatch.setattr("app.modules.drip.routes.today", lambda: delivery.today())
     with app.app_context():
         db.create_all()
         group = Segment(name="Readers")
@@ -143,11 +144,18 @@ def test_daily_sequence(studio, monkeypatch):
     body = messages[0].get_body(preferencelist=("plain",))
     assert body.get_content().splitlines()[0] == "Hello friend"
     start = delivery.today()
+    assert client.post(endpoint, json=active.json).status_code == 409
     paused = client.post(url, json=dict(status="Paused", revision=active.json["revision"]))
+    changes = paused.json
+    assert client.post(endpoint, json=dict(changes, steps=changes["steps"][:1])).status_code == 400
+    changes["steps"][1].update(subject="Updated", body="New message")
+    saved = client.post(endpoint, json=changes)
+    assert saved.status_code == 200 and saved.json["status"] == "Paused"
+    assert client.post(endpoint, json=changes).status_code == 409
     monkeypatch.setattr(delivery, "today", lambda: start + timedelta(days=1))
     delivery.dispatch()
     assert len(messages) == 1
-    assert client.post(url, json=dict(status="Active", revision=paused.json["revision"])).status_code == 200
+    assert client.post(url, json=dict(status="Active", revision=saved.json["revision"])).status_code == 200
     delivery.dispatch()
     assert len(messages) == 2 and messages[1]["Subject"] == "Hi Ava"
     assert messages[1]["To"] != messages[0]["To"]
@@ -155,7 +163,8 @@ def test_daily_sequence(studio, monkeypatch):
     db.session.commit()
     monkeypatch.setattr(delivery, "today", lambda: start + timedelta(days=2))
     delivery.dispatch()
-    assert messages[2]["Subject"] == "Follow-up" and messages[2]["To"] == messages[0]["To"]
+    assert messages[2].get_body(preferencelist=("plain",)).get_content().startswith("New message")
+    assert messages[2]["Subject"] == "Updated" and messages[2]["To"] == messages[0]["To"]
     monkeypatch.setattr(delivery, "today", lambda: start + timedelta(days=3))
     delivery.dispatch()
     assert len(messages) == 3 and Enrollment.query.filter_by(status="Skipped").count() == 1
@@ -276,3 +285,66 @@ def test_queue_first_send_respects_exact_start(studio,monkeypatch):
     for job in Enrollment.query:
         assert job.scheduled_at.replace(tzinfo=start.tzinfo)==start
         assert job.step==0
+
+
+def test_drip_domain(studio):
+    client, payload, messages = studio
+    endpoint = "/s/drip-campaign"
+    assert "example.org" in client.get(endpoint + "?new=1").text
+    payload["steps"][0].update(subject="Hello {domain}", body="Visit {domain}")
+    assert client.post(endpoint, json=payload).status_code == 200
+    contact = Contact.query.first()
+    account = SendingAccount.query.first()
+    for company, website, expected in [
+        (None, None, "example.org"),
+        (None, "https://www.site.test/path", "site.test"),
+        ("company.test", "https://site.test", "company.test"),
+    ]:
+        contact.company_domain, contact.website = company, website
+        raw, _ = delivery.compose_with_thread(account, payload["steps"][0], contact, None)
+        message = BytesParser(policy=policy.default).parsebytes(raw)
+        assert message["Subject"] == "Hello " + expected
+        assert message.get_content().strip() == "Visit " + expected
+
+
+def test_formatted_drip(studio):
+    client, payload, messages = studio
+    payload["steps"][0]["body_html"] = (
+        '<b>Hello {first_name}</b><div><a href="https://example.org">{domain}</a></div>'
+        '<script>bad()</script><img src=x onerror="bad()">')
+    saved = client.post("/s/drip-campaign", json=payload)
+    assert saved.status_code == 200
+    step = saved.json["steps"][0]
+    assert "bad()" not in step["body_html"]
+    contact = Contact.query.first()
+    contact.first_name = "<Ava>"
+    raw, _ = delivery.compose_with_thread(SendingAccount.query.first(), step, contact, None)
+    message = BytesParser(policy=policy.default).parsebytes(raw)
+    html = message.get_body(preferencelist=("html",)).get_content()
+    assert "<b>Hello &lt;Ava&gt;</b>" in html and ">example.org</a>" in html
+    assert "Hello <Ava>" in message.get_body(preferencelist=("plain",)).get_content()
+    payload["steps"][0]["body_html"] = "<div><br></div>"
+    assert client.post("/s/drip-campaign", json=payload).status_code == 400
+
+
+def test_copy_paused_drip(studio):
+    client, payload, messages = studio
+    endpoint = "/s/drip-campaign"
+    payload["steps"][0]["body_html"] = "<b>{domain}</b>"
+    original = client.post(endpoint, json=payload).json
+    base = f"{endpoint}/{original['id']}"
+    active = client.post(base + "/status", json=dict(status="Active", revision=original["revision"])).json
+    assert base + "/copy" not in client.get(endpoint).text
+    client.post(base + "/copy", data=dict(revision=active["revision"]))
+    paused = client.post(base + "/status", json=dict(status="Paused", revision=active["revision"])).json
+    assert base + "/copy" in client.get(endpoint).text
+    client.post(base + "/copy", data=dict(revision=active["revision"]))
+    assert Sequence.query.count() == 1
+    result = client.post(base + "/copy", data=dict(revision=paused["revision"]))
+    draft = Sequence.query.filter_by(status="Draft").one()
+    assert result.status_code == 303 and result.location == f"{endpoint}?id={draft.id}"
+    assert draft.name == "Copy of Welcome" and draft.steps == paused["steps"]
+    assert draft.account_id == paused["account_id"] and draft.list_id == paused["list_id"]
+    assert Enrollment.query.filter_by(sequence_id=draft.id).count() == 0
+    assert Enrollment.query.filter_by(sequence_id=original["id"]).count() == 2
+    assert db.session.get(Sequence, original["id"]).status == "Paused" and not messages

@@ -1,6 +1,7 @@
 import time
+from copy import deepcopy
 
-from flask import Blueprint, current_app, jsonify, render_template, request
+from flask import Blueprint, current_app, flash, jsonify, redirect, render_template, request, url_for
 from sqlalchemy import func, insert, select
 from sqlalchemy.orm import joinedload
 from sqlalchemy.exc import IntegrityError
@@ -10,6 +11,8 @@ from app.extensions import db
 from ..contacts.validators import normalize_email
 from ..emails.delivery import available_lists
 from ..emails.message import SAMPLE, TOKENS, TOKEN_FIELDS, VARIABLE, campaign_fields, clean_text
+import nh3
+from ..emails.footer import PlainSignature
 from .delivery import dispatch, recipients, today
 from ..emails.mailbox import configured
 from .models import DripSettings, Enrollment, SendingAccount, Sequence
@@ -57,7 +60,8 @@ def editor():
         stats.setdefault(key, {})[status] = count
     data = dict(
         items=[serialize(item) for item in workspace_sequences().order_by(Sequence.id.desc())],
-        lists=lists, stats=stats, tokens=[*TOKENS, *campaign_fields()], sample=SAMPLE, smtp=bool(current_app.config["SMTP_HOST"]),
+        lists=lists, stats=stats, tokens=list(dict.fromkeys([*TOKENS, "domain", *campaign_fields()])),
+        sample={**SAMPLE, "domain": "example.org"}, smtp=bool(current_app.config["SMTP_HOST"]),
         accounts=[dict(id=a.id, address=a.address, sender=a.sender, is_default=a.is_default,
                        smtp=configured(a), host=a.outgoing_service,
                        daily_limit=a.daily_limit, used=a.used if a.day == day else 0) for a in accounts],
@@ -112,8 +116,27 @@ def library():
                            page=page, stats=stats, term=term, day=today(), timezone=DripSettings.timezone_name())
 
 
+class PlainMessage(PlainSignature):
+    link = None
+
+    def handle_starttag(self, tag, attrs):
+        super().handle_starttag(tag, attrs)
+        if tag == "a":
+            self.link = dict(attrs).get("href")
+        if tag in ("h2", "h3"):
+            self.parts.append("\n")
+
+    def handle_endtag(self, tag):
+        if tag == "a" and self.link:
+            if not self.parts or self.parts[-1] != self.link:
+                self.parts.append(f" ({self.link})")
+            self.link = None
+        elif tag in ("h2", "h3", "ul", "ol"):
+            self.parts.append("\n")
+
+
 def validate_steps(steps):
-    allowed = TOKEN_FIELDS.keys() | campaign_fields().keys()
+    allowed = TOKEN_FIELDS.keys() | campaign_fields().keys() | {"domain"}
     if not isinstance(steps, list) or not 1 <= len(steps) <= 365:
         raise ValueError("Add 1 to 365 emails.")
     result = []
@@ -129,12 +152,27 @@ def validate_steps(steps):
         if not result and not subject:
             raise ValueError("The first email needs a subject.")
         body = step.get("body")
+        rich = step.get("body_html")
+        if rich is not None:
+            if not isinstance(rich, str) or len(rich) > 200000:
+                raise ValueError("Message formatting is too large.")
+            rich = nh3.clean(rich, tags={"div", "p", "br", "b", "strong", "i", "em", "u",
+                "strike", "s", "ul", "ol", "li", "blockquote", "a", "h2", "h3", "span", "font"},
+                attributes={"a": {"href"}, "font": {"color"}, "*": {"style", "align"}},
+                filter_style_properties={"text-align", "font-weight", "font-style", "text-decoration", "color"},
+                url_schemes={"http", "https", "mailto", "tel"})
+            parser = PlainMessage()
+            parser.feed(rich)
+            parser.close()
+            body = "".join(parser.parts).strip()
         if not isinstance(body, str) or not body.strip() or len(body) > 50000:
             raise ValueError(f"Day {day} needs a message of up to 50,000 characters.")
         for match in VARIABLE.finditer(subject + "\n" + body):
             if match[1].lower() not in allowed:
                 raise ValueError(f"Unknown variable: {match[1]}")
         result.append(dict(day=day, subject=subject, body=body))
+        if rich:
+            result[-1]["body_html"] = rich
     return result
 
 
@@ -146,9 +184,23 @@ def save():
     item = Sequence()
     if data.get("id") is not None:
         item = workspace_sequences().filter(Sequence.id == data["id"]).with_for_update(of=Sequence).first_or_404()
-        if item.status != "Draft" or data.get("revision") != item.revision:
+        if item.status not in ("Draft", "Paused") or data.get("revision") != item.revision:
             return jsonify(error="Campaign changed. Reload this page."), 409
+        if item.status == "Draft":
+            item.revision += 1
+    if item.status == "Paused":
+        try:
+            steps = validate_steps(data.get("steps"))
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 400
+        if (any(data.get(field, getattr(item, field)) != getattr(item, field)
+                for field in ("name", "account_id", "list_id"))
+                or [s["day"] for s in steps] != [s["day"] for s in item.steps]):
+            return jsonify(error="Only subjects and messages can change while paused."), 400
         item.revision += 1
+        item.steps = steps
+        db.session.commit()
+        return jsonify(serialize(item))
     if type(data.get("list_id")) is not int or not available_lists().filter_by(id=data["list_id"]).first():
         return jsonify(error="Select a ready list."), 400
     try:
@@ -185,6 +237,19 @@ def save():
         db.session.rollback()
         return jsonify(error="Settings changed. Reload and try again."), 409
     return jsonify(serialize(item))
+
+
+@drip_bp.post("/<int:key>/copy")
+def copy_campaign(key):
+    source = workspace_sequences().filter(Sequence.id == key).with_for_update(of=Sequence).first_or_404()
+    if source.status != "Paused" or request.form.get("revision", type=int) != source.revision:
+        flash("Campaign changed. Only paused campaigns can be copied.", "error")
+        return redirect(url_for(".editor"), code=303)
+    draft = Sequence(name=("Copy of " + source.name)[:160], account_id=source.account_id,
+                     list_id=source.list_id, steps=deepcopy(source.steps), status="Draft")
+    db.session.add(draft)
+    db.session.commit()
+    return redirect(url_for(".editor", id=draft.id), code=303)
 
 
 @drip_bp.post("/<int:key>/status")

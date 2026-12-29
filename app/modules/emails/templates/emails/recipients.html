@@ -1,0 +1,44 @@
+{% extends 'layouts/base.html' %}
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static',filename='css/emails.css') }}">
+<div class="mail-room campaign-room">
+  <a href="{{ url_for('.library') }}">← Campaigns</a>
+  <header class="mail-bar">
+    <div><h1>Recipients</h1><p>{{ draft.internal_name }}</p></div>
+    <form method="post" action="{{ url_for('.recipients',key=draft.id,event=event) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="btn primary" {{ 'disabled' if not page.total }}>Create campaign from results</button>
+    </form>
+  </header>
+  <section class="mail-library">
+    <nav class="mail-actions" aria-label="Filter recipients">
+      {% for value, option in filters.items() %}
+      <a class="btn {{ 'primary' if value == event }}" {% if value == event %}aria-current="page"{% endif %}
+         href="{{ url_for('.recipients',key=draft.id,event=value) }}">{{ option[0] }}</a>
+      {% endfor %}
+    </nav>
+    <h2>{{ filters[event][0] }} · {{ page.total }}</h2>
+    <p>Creating a campaign saves a static list across all pages. Changed addresses are skipped. Nothing is sent automatically.</p>
+    <div class="mail-scroll">
+      <table class="campaign-table">
+        <thead><tr><th>Email at send time</th><th>Opened</th><th>Clicked</th><th>Replied</th><th>Bounced</th></tr></thead>
+        <tbody>
+          {% for job in page.items %}
+          <tr><td>{{ job.address }}</td>
+            {% for flag in [job.opened, job.clicked, job.replied, job.bounced] %}
+            <td>{{ '—' if flag is none else 'Yes' if flag else 'No' }}</td>
+            {% endfor %}
+          </tr>
+          {% else %}<tr><td colspan="5" class="mail-empty">No matching recipients</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="campaign-note">A dash means tracking is unavailable. No means no event was recorded. Blocked images can hide opens.</p>
+    {% if page.pages > 1 %}<footer class="mail-actions">
+      {% if page.has_prev %}<a href="{{ url_for('.recipients',key=draft.id,event=event,page=page.prev_num) }}">← Previous</a>{% endif %}
+      Page {{ page.page }} of {{ page.pages }}
+      {% if page.has_next %}<a href="{{ url_for('.recipients',key=draft.id,event=event,page=page.next_num) }}">Next →</a>{% endif %}
+    </footer>{% endif %}
+  </section>
+</div>
+{% endblock %}

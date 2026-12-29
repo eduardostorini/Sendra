@@ -2,6 +2,7 @@
 {% set title = 'Companies' %}
 {% from 'partials/directory.html' import location %}
 {% block content %}
+{% include 'partials/export_progress.html' %}
 <div class="page-heading">
   <div>
     <div class="title-row"><h1>Companies</h1><span class="count-badge">{{ '{:,}'.format(metrics.total) }}</span></div>
@@ -9,6 +10,7 @@
   </div>
   <div class="heading-actions">
     <a class="btn" href="{{ url_for('contacts.import_contacts') }}"><i data-lucide="upload"></i>Import contacts</a>
+    <button class="btn" type="button" data-export-start data-url="{{ url_for('companies.export_stream') }}"><i data-lucide="download"></i>Export</button>
     <a class="btn primary" href="{{ url_for('contacts.create') }}"><i data-lucide="plus"></i>Add Contact</a>
   </div>
 </div>
@@ -36,9 +38,16 @@
       ('industry','Industry'),('country','Country'),('created','First added')],
       'people','companies.company_suggestions',link) }}
   <div id="company-results" data-results>
+    <div data-contact-selection>
+    <div class="contact-bulk-actions" hidden role="group" aria-label="Selected company actions">
+      <b aria-live="polite"><span data-selection-count></span> selected</b>
+      <button type="button" data-export-selected data-total="{{ total }}" data-query="{{ request.query_string.decode() }}"><i data-lucide="download"></i>Export selected</button>
+      {% if total > rows|length %}<button type="button" data-export-all hidden>Select all {{ '{:,}'.format(total) }} filtered companies for export?</button>{% endif %}
+    </div>
     <div class="table-scroll">
       <table>
         <thead><tr>
+          <th><input type="checkbox" data-select-page aria-label="Select all companies on this page" {% if not rows %}disabled{% endif %}></th>
           {{ headers([('name','Company'),('people','Contacts'),('industry','Industry'),
                       ('country','Country'),('created','First added')], 'people',link, ['people','industry']) }}
           <th></th>
@@ -47,6 +56,7 @@
         {% for row in rows %}
           {% set target = link(company=row.key) %}
           <tr>
+            <td><input type="checkbox" name="company_ids" value="{{ row.key }}" aria-label="Select {{ row.name or row.domain }}"></td>
             <td>
               <a href="{{ target }}" class="contact-cell">
                 <span class="avatar small">{{ (row.name or row.domain)[:2]|upper }}</span>
@@ -65,6 +75,7 @@
         {% endfor %}
         </tbody>
       </table>
+    </div>
     </div>
     {% if rows %}
     <div class="pagination">
@@ -89,4 +100,5 @@
     {% endif %}
   </div>
 </section>
+<script defer src="{{ url_for('static', filename='js/contact-export.js', v='2') }}"></script>
 {% endblock %}

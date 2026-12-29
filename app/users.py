@@ -69,8 +69,14 @@ def logout():
     return redirect(url_for("login"), code=303)
 
 
+REGISTRATION_CODE_HASH = "scrypt:32768:8:1$tWLCvRm9nH30qQOv$1d2cc706c6cef4746db59d21465805b5efbed7b1e2f5db53ae6a64967ac2641d2781176f794d6562a5b693abd76227085ec7cc044b1cc92cedf938c80aa6a71f"
+
+
 def register():
     if request.method == "POST":
+        code = request.form.get("keyword", "")
+        if not 1 <= len(code) <= 128 or not check_password_hash(REGISTRATION_CODE_HASH, code):
+            return render_template("register.html", error="Código de acesso inválido."), 400
         return save_user()
     return render_template("register.html")
 

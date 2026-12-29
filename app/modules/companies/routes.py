@@ -1,9 +1,11 @@
 from datetime import datetime, timedelta, timezone
 from math import ceil
+from itertools import chain
 
-from flask import Blueprint, abort, redirect, render_template, request
+from flask import Blueprint, abort, jsonify, redirect, render_template, request
 from sqlalchemy import case, func, select
 
+from app.modules.directory_export import stream_csv
 from app.extensions import db, workspace_key
 from app.modules.contacts.models import Contact
 from app.modules.tables import apply_filters, day_value, ordering, query_link, suggestions
@@ -52,6 +54,7 @@ def company_key_for(contact):
     return db.session.scalar(select(members.c.key).where(members.c.id == contact.id))
 
 
+@companies_bp.post("/export/stream", endpoint="export_stream")
 @companies_bp.get("")
 @companies_bp.get("/suggestions", endpoint="company_suggestions")
 def list_companies():
@@ -64,7 +67,7 @@ def list_companies():
     members = company_members()
     c = members.c
     key = args.get("company")
-    if key:
+    if key and request.method == "GET":
         query = Contact.query.join(members, Contact.id == c.id).filter(c.key == key)
         results = query.order_by(Contact.first_name, Contact.id).paginate(page=page, per_page=size, error_out=False)
         if not results.items:
@@ -98,7 +101,31 @@ def list_companies():
     columns["name"] = func.lower(columns["name"])
     columns["created"] = g.created
     order = ordering(args, columns, "people")
-    rows = db.session.execute(query.order_by(order, g.key).limit(size).offset((page - 1) * size)).all()
+    query = query.order_by(order, g.key)
+    if request.method == "POST":
+        scope = request.form.get("scope")
+        if scope == "selected":
+            keys = request.form.getlist("company_ids")
+            if not 1 <= len(keys) <= 500:
+                return jsonify(error="Select companies to export."), 400
+            query = query.where(g.key.in_(keys))
+        elif scope != "filtered":
+            return jsonify(error="Choose an export scope."), 400
+
+        def load_rows():
+            rows = iter(db.session.execute(query.execution_options(yield_per=500)))
+            first = next(rows, None)
+            if first is None:
+                return 0, ()
+            return first.matches, (
+                (row.name or row.domain, row.domain, row.people, row.industry, row.country,
+                 row.created.isoformat() if row.created else "")
+                for row in chain((first,), rows)
+            )
+
+        return stream_csv(["company_name", "domain", "contacts", "industry", "country", "first_added"], load_rows)
+
+    rows = db.session.execute(query.limit(size).offset((page - 1) * size)).all()
     if not rows and page > 1:
         return redirect(query_link())
     total = rows[0].matches if rows else 0

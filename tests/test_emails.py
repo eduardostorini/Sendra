@@ -153,6 +153,19 @@ def test_send_group_across_campaigns_and_lists(client, monkeypatch):
         assert (result["count"], result["group_skipped"]) == (2 - excluded, excluded)
         assert review(second, target, other).json["count"] == 2
     assert len(batches) == 1
+    with client.application.app_context():
+        assert db.session.get(SendGroup, group).duplicates_avoided == 0
+        CampaignDelivery.query.one().status = "Sent"
+        db.session.commit()
+    preview = review(second, target, group).json
+    assert preview["group_skipped"] == 1
+    assert review(second, target, group, confirmation="stale").status_code == 409
+    assert review(second, target, group, confirmation=preview["confirmation"]).status_code == 202
+    table = client.get("/s/send-group").text
+    assert "Duplicates avoided" in table and '<span class="duplicates-avoided">1</span>' in table
+    with client.application.app_context():
+        assert db.session.get(SendGroup, group).duplicates_avoided == 1
+        assert db.session.get(SendGroup, other).duplicates_avoided == 0
 
 
 def test_campaign_list_delivery(client, monkeypatch):
@@ -262,7 +275,11 @@ def test_campaign_builder_and_separate_drafts(client):
     assert data["internal_name"] not in client.get("/s/emails").text
     assert client.get(saved["url"].replace("/campaigns/", "/emails/")).status_code == 404
     assert client.get(saved["export"]).status_code == 200
-    assert client.post(saved["url"] + "/duplicate").location.startswith("/s/campaigns/")
+    table = client.get("/s/campaigns").text
+    assert f'action="{saved["url"]}/duplicate"' in table and ">Copy</button>" in table
+    copied = client.post(saved["url"] + "/duplicate")
+    assert copied.location.startswith("/s/campaigns/") and copied.location != saved["url"]
+    assert "Campaign draft only (copy)" in client.get(copied.location).text
 
 
 def test_templates_and_blocks(client):
@@ -409,3 +426,33 @@ def test_token_aliases_and_literal_fallback(client):
         data["contact"] = contact.id
     body = client.post("/s/emails/preview", json=data).json["html"]
     assert "&lt;img src=x&gt;" in body and "<img src=x>" not in body
+
+
+def test_campaign_recipients(client):
+    from app.modules.emails.models import CampaignDelivery
+    from app.modules.segments.models import Membership
+
+    url = save(client, draft_data(), "/s/campaigns/save").json["url"] + "/recipients"
+    with client.application.app_context():
+        draft = EmailDraft.query.one()
+        for name, opened in [("unknown", None), ("read", True), ("unread", False), ("changed", False)]:
+            person = Contact(email=name+"@example.org")
+            db.session.add(person)
+            db.session.flush()
+            db.session.add(CampaignDelivery(campaign_id=draft.id, contact_id=person.id, segment_id=1,
+                revision=1, address=person.email if name != "changed" else "old@example.org",
+                status="Sent", batch="batch", opened=opened, clicked=opened, replied=opened))
+        db.session.commit()
+    assert url in client.get("/s/campaigns").text
+    for event in ("opened", "clicked", "replied"):
+        html = client.get(url+"?event="+event).text
+        assert "read@example.org" in html and "unread@example.org" not in html
+    html = client.get(url+"?event=unopened").text
+    assert "unread@example.org" in html and "unknown@example.org" not in html
+    assert client.post(url+"?event=invalid").status_code == 404
+    response = client.post(url+"?event=unopened")
+    assert response.status_code == 303 and "/new?prospect_list=" in response.location
+    with client.application.app_context():
+        member = Membership.query.one()
+        assert db.session.get(Contact, member.contact_id).email == "unread@example.org"
+        assert f'value="{member.segment_id}" selected' in client.get(response.location).text

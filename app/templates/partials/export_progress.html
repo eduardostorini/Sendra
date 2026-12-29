@@ -1,0 +1,14 @@
+<style>
+.contact-bulk-actions [hidden],.contact-bulk-actions.export-all button[type=submit] {display:none!important}
+.contact-bulk-actions [data-export-all] {color:var(--orange);font-weight:600}
+#contact-export {position:fixed;bottom:22px;right:20px;width:min(420px,calc(100vw - 40px));z-index:1000;background:var(--card);border:1px solid var(--border);padding:18px;border-radius:14px;box-shadow:0 8px 32px #0002}
+#contact-export progress {width:100%;accent-color:var(--orange);display:block;margin:12px 0;height:12px}
+#contact-export button {float:right;margin-left:12px}
+#contact-export output {font-size:13px;color:var(--muted)}
+</style>
+<aside id="contact-export" hidden aria-label="CSV export">
+  <button type="button" class="btn compact">Cancel</button>
+  <strong>Preparing CSV</strong>
+  <progress aria-label="Export progress"></progress>
+  <output aria-live="polite"></output>
+</aside>

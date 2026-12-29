@@ -8,7 +8,7 @@
 .send-groups section {padding:22px;margin:20px 0;border-radius:14px;border:1px solid var(--border);background:var(--card)}
 .send-groups form {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .send-groups input {flex:1;min-width:160px;border:1px solid var(--border);background:var(--bg);color:inherit;border-radius:9px;padding:11px;font:inherit;font-size:14px}
-.send-groups .group-row {display:grid;grid-template-columns:minmax(130px,1fr) repeat(2,minmax(90px,18%));align-items:center;gap:10px;padding:14px 0;border-top:1px solid var(--border);font-size:13px;font-variant-numeric:tabular-nums}
+.send-groups .group-row {display:grid;grid-template-columns:minmax(130px,1fr) repeat(2,minmax(80px,14%)) minmax(135px,20%);min-width:480px;align-items:center;gap:10px;padding:14px 0;border-top:1px solid var(--border);font-size:13px;font-variant-numeric:tabular-nums}
 .send-groups .group-row span {text-align:right}
 .send-groups .group-row strong {overflow-wrap:anywhere}
 .send-groups .group-head {font-size:12px;color:var(--muted);border:0}
@@ -29,12 +29,13 @@
   </section>
   <section class="data-card">
     <h2>Send groups</h2>
-    <p>In <b>Send to list</b>, select the same group for each campaign. The group reserves each address as soon as an email is queued. It stays reserved while the send is paused, in progress or complete. Failed or cancelled sends release the address for another attempt.</p>
+    <p>In <b>Send to list</b>, select the same group for each campaign. The group reserves each address as soon as an email is queued. It stays reserved while the send is paused, in progress or complete. Failed or cancelled sends release the address for another attempt. Duplicates avoided counts addresses excluded when a batch is queued. Previews do not count.</p>
     {% if rows %}
-      <div class="group-row group-head"><b>Group</b><span>Sent</span><span>Reserved</span></div>
+      <div class="group-row group-head"><b>Group</b><span>Sent</span><span>Reserved</span><span title="Duplicate addresses excluded from confirmed batches">Duplicates avoided</span></div>
       {% for group,reserved,sent in rows %}
         <div class="group-row">
           <strong>{{ group.name }}</strong><span>{{ '{:,}'.format(sent or 0) }}</span><span>{{ '{:,}'.format(reserved or 0) }}</span>
+          <span class="duplicates-avoided">{{ '{:,}'.format(group.duplicates_avoided) }}</span>
         </div>
       {% endfor %}
     {% else %}

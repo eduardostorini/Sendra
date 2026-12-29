@@ -53,6 +53,7 @@ function dripEditor() {
             return this.accounts.find(a => a.id === Number(this.item.account_id)) ||
                 {address:'', used:0, daily_limit:0};
         },
+        get canEditContent() { return this.editable || this.item.status === 'Paused'; },
         get editable() { return this.item.status === 'Draft'; },
         get listName() {
             return this.lists.find(list => list.id === Number(this.item.list_id))?.name || 'Unavailable list';
@@ -94,7 +95,54 @@ function dripEditor() {
             this.item.steps.splice(index,1);
             this.dirty = true;
         },
+        showBody(key) {
+            const field = this.$refs.body;
+            if (field.dataset.step === String(key)) return;
+            field.dataset.step = key;
+            if (this.activeStep.body_html) field.innerHTML = this.activeStep.body_html;
+            else field.innerText = this.activeStep.body;
+        },
+        syncBody() {
+            const field = this.$refs.body;
+            this.activeStep.body = field.innerText;
+            this.activeStep.body_html = field.innerHTML;
+            this.dirty = true;
+        },
+        formatBody(command, value = null) {
+            if (!this.canEditContent || this.busy) return;
+            this.$refs.body.focus();
+            if (command === 'createLink') {
+                value = prompt('Link URL', 'https://')?.trim();
+                if (!value) return;
+                if (!/^(https?:[/][/]|mailto:|tel:)\S+$/i.test(value)) {
+                    this.notice = 'Use an HTTP, HTTPS, email or telephone link.';
+                    return;
+                }
+                if (window.getSelection().isCollapsed) {
+                    const link = document.createElement('a');
+                    link.href = link.textContent = value;
+                    command = 'insertHTML';
+                    value = link.outerHTML;
+                }
+            } else if (command === 'h2' || command === 'p') {
+                value = command;
+                command = 'formatBlock';
+            }
+            document.execCommand(command, false, value);
+            this.syncBody();
+        },
+        previewBody() {
+            const field = this.$refs.sampleBody;
+            if (!this.activeStep.body_html) {
+                field.textContent = this.renderText(this.activeStep.body);
+                return;
+            }
+            field.innerHTML = this.activeStep.body_html;
+            const walker = document.createTreeWalker(field, NodeFilter.SHOW_TEXT);
+            while (walker.nextNode()) walker.currentNode.data = this.renderText(walker.currentNode.data);
+        },
         insertToken(key) {
+            if (this.target === 'body') return this.formatBody('insertText', '{'+key+'}');
             const field = this.$refs[this.target];
             field.setRangeText('{'+key+'}',field.selectionStart,field.selectionEnd,'end');
             field.dispatchEvent(new Event('input',{bubbles:true}));
@@ -109,7 +157,7 @@ function dripEditor() {
         },
         post(path, payload) { return dripPost(endpoint + path, payload); },
         async save() {
-            if (!this.editable || this.busy) return false;
+            if (!this.canEditContent || this.busy) return false;
             const invalid = this.item.steps.findIndex((step,i) => (i === 0 && !step.subject.trim()) || !step.body.trim()
                 || !Number.isInteger(step.day) || step.day>3650 || (i ? step.day<=this.item.steps[i-1].day : step.day!==1));
             if (invalid>=0) {
@@ -128,7 +176,7 @@ function dripEditor() {
                 const selected = this.current;
                 this.load(entry);
                 this.current = selected;
-                this.notice = 'Draft saved.';
+                this.notice = this.editable ? 'Draft saved.' : 'Changes saved. Campaign remains paused.';
                 return true;
             } catch (error) {
                 this.notice = error.message;
@@ -138,7 +186,7 @@ function dripEditor() {
             }
         },
         async review() {
-            if (this.editable && (!this.item.id || this.dirty) && !await this.save()) return;
+            if (this.canEditContent && (!this.item.id || this.dirty) && !await this.save()) return;
             if (!this.account.smtp && !this.smtp && this.item.status!=='Active') {
                 this.notice = 'Draft saved. Configure Postal API, Resend API, SendGrid API or SMTP_HOST before activating the sequence.';
                 return;

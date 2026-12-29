@@ -22,6 +22,7 @@
         <td title="{{ stats.get(event + '_count', 'No tracking data') }}">{{ stats.get(event, '—') }}</td>
         {% endfor %}
         <td><div class="mail-actions">
+          {% if stats.Sent %}<a class="btn compact" href="{{ url_for('.recipients',key=draft.id) }}">Recipients</a>{% endif %}
           {% if stats.total %}<a class="btn compact" href="{{ url_for('.progress',key=draft.id) }}">Progress</a>{% endif %}
           {% if not draft.cancelled %}
             <a class="btn compact" href="{{ editor }}">{{ 'View' if stats.pending and not stats.Paused else 'Edit' }}</a>
@@ -37,19 +38,21 @@
               {% endfor %}
             </form>
           {% endif %}
+          <form method="post" action="{{ url_for('.duplicate',key=draft.id) }}" onsubmit="this.querySelector('button').disabled=true">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="btn compact duplicate" title="Copy as a new draft"><i data-lucide="copy"></i>Copy</button>
+          </form>
+          {% if not stats['total'] and not draft.cancelled %}
           <details>
             <summary aria-label="More actions for {{ draft.internal_name }}" class="btn compact">•••</summary>
-            {% for action in ['duplicate','delete'] %}
-              {% if action == 'duplicate' or (not stats['total'] and not draft.cancelled) %}
-              <form method="post" action="{{ url_for('.'+action,key=draft.id) }}"
-                    {% if action == 'delete' %}onsubmit="return confirm('Delete this campaign draft and its attachments?')"{% endif %}>
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <input type="hidden" name="revision" value="{{ draft.revision }}">
-                <button class="btn compact {{ action }}">{{ action|title }}</button>
-              </form>
-              {% endif %}
-            {% endfor %}
+            <form method="post" action="{{ url_for('.delete',key=draft.id) }}"
+                  onsubmit="return confirm('Delete this campaign draft and its attachments?')">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="revision" value="{{ draft.revision }}">
+              <button class="btn compact delete">Delete</button>
+            </form>
           </details>
+          {% endif %}
         </div></td>
       </tr>
       {% else %}

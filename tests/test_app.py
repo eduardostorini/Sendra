@@ -222,7 +222,14 @@ def test_registration(client):
     fields = dict(name="Ana Silva", email="ANA@example.org", password="only-for-this-test",
                   confirm_password="only-for-this-test", workspace_id="other")
     page = client.get("/register").text
-    assert 'name="confirm_password"' in page and 'name="keyword"' not in page
+    assert 'name="confirm_password"' in page and 'name="keyword"' in page
+    assert 'name="keyword"' not in client.get("/login").text
+    assert client.post("/register", data=fields).status_code == 400
+    for code in ("", "wrong-code", "MUVI"):
+        response = client.post("/register", data=dict(fields, keyword=code))
+        assert response.status_code == 400 and "Código de acesso inválido" in response.text
+        assert 'value="wrong-code"' not in response.text
+    fields["keyword"] = "muvi"
     for changes in (dict(confirm_password="different"),
                     dict(password="", confirm_password=""), dict(email="bad")):
         response = client.post("/register", data={**fields, **changes})
@@ -250,7 +257,7 @@ def test_login_and_sidebar_logout(client):
     assert client.get("/s/contacts").location == "/login"
     assert client.get("/health").status_code == 200
     data = dict(name="Ana Silva", email="ana@example.org", password="sample-pass",
-                confirm_password="sample-pass")
+                confirm_password="sample-pass", keyword="muvi")
     assert client.post("/register", data={**data, "csrf_token":token(client.get("/register"))}).status_code == 303
     credentials = dict(email=data["email"], password=data["password"], csrf_token=token(client.get("/login")))
     assert client.post("/login", data=dict(credentials, password="wrong-pass")).status_code == 401

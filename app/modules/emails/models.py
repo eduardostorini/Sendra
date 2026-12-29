@@ -4,6 +4,7 @@ from app.modules.contacts.models import utcnow
 
 class SendGroup(db.Model):
     __tablename__ = "send_groups"
+    duplicates_avoided = db.Column(db.BigInteger, nullable=False, server_default="0")
     id = db.Column(db.Integer, primary_key=True)
     workspace_id = db.Column(db.String(36), nullable=False, default=workspace_key)
     name = db.Column(db.String(120), nullable=False)

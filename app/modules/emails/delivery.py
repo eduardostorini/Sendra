@@ -18,7 +18,7 @@ from ..points.tasks import send_smtp
 from ..segments.models import Membership, Segment, SegmentAttributes
 from .message import message_file
 from .mailbox import configured, deliver_via, find_account
-from .models import CampaignDelivery, EmailDraft
+from .models import CampaignDelivery, EmailDraft, SendGroup
 
 
 def available_lists():
@@ -150,6 +150,10 @@ def send_list(draft, segment, confirmation, group_id=None, scheduled_at=None, pr
                  scheduled_at=planned[key])
             for key, email in recipients
         ])
+        if group_id and skipped:
+            db.session.execute(db.update(SendGroup).where(
+                SendGroup.id == group_id, SendGroup.workspace_id == draft.workspace_id
+            ).values(duplicates_avoided=SendGroup.duplicates_avoided + skipped))
         db.session.commit()
     except IntegrityError:
         db.session.rollback()

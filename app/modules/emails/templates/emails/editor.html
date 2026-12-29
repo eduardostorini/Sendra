@@ -199,7 +199,7 @@
     <label class="mail-field">Recipient list
       <select id="campaign-list" required>
         <option value="">Select a list</option>
-        {% for segment in lists %}<option value="{{ segment.id }}" {{ 'selected' if request.args.get('prospect_list',type=int)==segment.id }}>{{ segment.name }}</option>{% endfor %}
+        {% for segment in lists %}<option value="{{ segment.id }}" {{ 'selected' if request.args.get('prospect_list')|int==segment.id }}>{{ segment.name }}</option>{% endfor %}
       </select>
     </label>
     {% if not lists %}<p>No ready lists. <a href="/s/segments">Manage segments</a></p>{% endif %}

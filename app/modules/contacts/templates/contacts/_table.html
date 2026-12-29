@@ -5,6 +5,12 @@
 {% endif %}
 <div class="contact-bulk-actions" hidden role="group" aria-label="Selected contact actions">
   <b aria-live="polite"><span data-selection-count></span> selected</b>
+  {% if not segment %}
+  <button type="button" data-export-selected data-total="{{ pagination.total }}" data-query="{{ request.query_string.decode() }}"><i data-lucide="download"></i>Export selected</button>
+  {% if pagination.total > contacts|length %}
+  <button type="button" data-export-all hidden>Select all {{ '{:,}'.format(pagination.total) }} filtered contacts for export?</button>
+  {% endif %}
+  {% endif %}
   <button type="submit" name="action" value="favorite"><i data-lucide="star"></i>Add to favorites</button>
   <button type="submit" name="action" value="unsubscribe"><i data-lucide="mail-x"></i>Unsubscribe</button>
   {% if segment %}

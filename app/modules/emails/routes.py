@@ -1,4 +1,5 @@
 import json
+from uuid import uuid4
 from copy import deepcopy
 from io import BytesIO
 
@@ -10,7 +11,7 @@ from app.extensions import db, workspace_key
 from ..contacts.models import Contact, GlobalSuppression
 from ..contacts.validators import normalize_email
 from ..drip.models import SendingAccount
-from ..segments.models import SegmentAttributes
+from ..segments.models import Membership, Segment, SegmentAttributes
 from .catalog import BLOCKS, TEMPLATES
 from .delivery import available_lists, deliver_list, send_list, send_test
 from .metrics import campaign_metrics
@@ -60,6 +61,48 @@ def library():
     return render_template("emails/library.html", title=request.blueprint.title(), active=request.blueprint, templates=TEMPLATES,
                            previews=previews, page=page, term=term,
                            metrics=campaign_metrics(page.items) if request.blueprint == "campaigns" else {})
+
+
+RECIPIENT_FILTERS = {
+    "all": ("All sent", None),
+    "opened": ("Opened", CampaignDelivery.opened.is_(True)),
+    "unopened": ("Not opened", CampaignDelivery.opened.is_(False)),
+    "clicked": ("Clicked", CampaignDelivery.clicked.is_(True)),
+    "replied": ("Replied", CampaignDelivery.replied.is_(True)),
+}
+
+
+@emails_bp.route("/<int:key>/recipients", methods=["GET", "POST"])
+def recipients(key):
+    event = request.args.get("event", "all")
+    if request.blueprint != "campaigns" or event not in RECIPIENT_FILTERS:
+        abort(404)
+    draft = get_draft(key)
+    label, condition = RECIPIENT_FILTERS[event]
+    jobs = db.select(CampaignDelivery).join(Contact, Contact.id == CampaignDelivery.contact_id).where(
+        CampaignDelivery.campaign_id == key, CampaignDelivery.status == "Sent",
+        Contact.workspace_id == draft.workspace_id, Contact.deleted_at.is_(None))
+    if condition is not None:
+        jobs = jobs.where(condition)
+    if request.method == "POST":
+        segment = Segment(name=f"{draft.internal_name[:85]} · {label} · {uuid4().hex[:8]}",
+                          description=f"Recipient snapshot from campaign #{key} ({label})")
+        db.session.add(segment)
+        db.session.flush()
+        members = jobs.where(Contact.email == CampaignDelivery.address).with_only_columns(
+            db.literal(segment.id), CampaignDelivery.contact_id)
+        db.session.execute(Membership.__table__.insert().from_select(["segment_id", "contact_id"], members))
+        if not Membership.query.filter_by(segment_id=segment.id).first():
+            db.session.rollback()
+            flash("No matching contacts with unchanged addresses.", "error")
+            return redirect(url_for(".recipients", key=key, event=event), 303)
+        segment_id = segment.id
+        db.session.commit()
+        return redirect(url_for(".editor", prospect_list=segment_id), 303)
+    page = db.paginate(jobs.order_by(CampaignDelivery.address, CampaignDelivery.contact_id),
+                       per_page=50, error_out=False)
+    return render_template("emails/recipients.html", title="Recipients", active="campaigns",
+                           draft=draft, filters=RECIPIENT_FILTERS, event=event, page=page)
 
 
 def pending(draft):

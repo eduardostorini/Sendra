@@ -1,6 +1,6 @@
 {% extends 'layouts/base.html' %}
 {% block content %}
-<link rel="stylesheet" href="{{ url_for('static',filename='css/drip.css') }}">
+<link rel="stylesheet" href="{{ url_for('static',filename='css/drip.css',v='rich-1') }}">
 <script id="drip-data" type="application/json">{{ data|tojson }}</script>
 <style>
 #drip .dr-start {display:grid;gap:6px;margin:14px 0;font-weight:600}
@@ -24,7 +24,7 @@
       <a class="btn" x-show="item.id && item.status!=='Draft'" :href="$root.dataset.url+'/queue?sequence='+item.id">
         <i data-lucide="calendar-clock"></i>Sending queue
       </a>
-      <button class="btn" x-show="editable" type="submit" form="dr-editor" :disabled="busy"><i data-lucide="save"></i>Save draft</button>
+      <button class="btn" x-show="canEditContent" type="submit" form="dr-editor" :disabled="busy"><i data-lucide="save"></i><span x-text="editable ? 'Save draft' : 'Save changes'"></span></button>
       <button class="btn primary" x-show="item.status!=='Completed'" :disabled="busy" @click="review()">
         <i data-lucide="power"></i><span x-text="item.status==='Active'?'Pause':item.status==='Paused'?'Resume':'Activate'"></span>
       </button>
@@ -87,11 +87,33 @@
         <button class="btn" type="button" @click="preview=!preview"><i data-lucide="eye"></i><span x-text="preview?'Edit':'Preview'"></span></button>
       </div>
       <div x-show="!preview">
-        <fieldset :disabled="!editable || busy">
-          <label>Sequence day<input type="number" x-model.number="activeStep.day" :readonly="current===0" min="1" max="3650" required></label>
+        <fieldset :disabled="!canEditContent || busy">
+          <label>Sequence day<input type="number" x-model.number="activeStep.day" :readonly="!editable || current===0" min="1" max="3650" required></label>
           <label>Subject<input x-ref="subject" @focus="target='subject'" x-model="activeStep.subject" maxlength="255" :required="current===0" :placeholder="current ? 'Leave blank to reply to the previous email' : 'Welcome, {first_name|friend}'"></label>
           <p x-show="current > 0">Leave the subject blank to reply to the previous email. Enter a subject to start a new conversation.</p>
-          <label>Message<textarea x-ref="body" @focus="target='body'" x-model="activeStep.body" rows="9" required maxlength="50000" placeholder="Hi {first_name|there},"></textarea></label>
+          <strong id="msg-label">Message</strong>
+          <div class="dr-rich">
+            <div class="dr-tools" role="group" aria-label="Message formatting" x-show="canEditContent">
+              {% for cmd, icon, title in [
+                ('undo','undo-2','Undo'),('redo','redo-2','Redo'),
+                ('bold','bold','Bold (Ctrl+B)'),('italic','italic','Italic (Ctrl+I)'),
+                ('underline','underline','Underline (Ctrl+U)'),('strikeThrough','strikethrough','Strikethrough'),
+                ('h2','heading-2','Heading'),('p','pilcrow','Paragraph'),
+                ('insertUnorderedList','list','Bulleted list'),('insertOrderedList','list-ordered','Numbered list'),
+                ('justifyLeft','align-left','Align left'),('justifyCenter','align-center','Center'),
+                ('justifyRight','align-right','Align right'),('createLink','link','Insert link'),
+                ('unlink','unlink','Remove link'),('removeFormat','eraser','Clear formatting')] %}
+              <button type="button" title="{{ title }}" aria-label="{{ title }}" @mousedown.prevent
+                      @click="formatBody('{{ cmd }}')"><i data-lucide="{{ icon }}"></i></button>
+              {% endfor %}
+              <input type="color" title="Text color" aria-label="Text color" @change="formatBody('foreColor',$event.target.value)">
+            </div>
+            <div class="dr-body" role="textbox" aria-multiline="true" aria-labelledby="msg-label"
+                 x-ref="body" :contenteditable="canEditContent && !busy ? 'true' : 'false'"
+                 x-effect="showBody(activeStep.key)" @focus="target='body'" @input="syncBody()"
+                 @paste.prevent="formatBody('insertText',$event.clipboardData.getData('text/plain'))"
+                 @drop.prevent></div>
+          </div>
           <strong>Insert variable</strong>
           <div class="dr-vars">
             <template x-for="token in tokens">
@@ -104,7 +126,7 @@
       <article class="dr-preview" x-show="preview">
         <small x-text="'To · '+sample.email"></small>
         <h3 x-text="previewSubject()"></h3>
-        <div x-text="renderText(activeStep.body)"></div>
+        <div class="dr-body" x-ref="sampleBody" x-effect="if (preview) previewBody()"></div>
       </article>
     </section>
   </form>
@@ -127,4 +149,4 @@
   </dialog>
 </div>
 {% endblock %}
-{% block scripts %}<script src="{{ url_for('static',filename='js/drip.js',v='scheduled-activation-1') }}"></script>{% endblock %}
+{% block scripts %}<script src="{{ url_for('static',filename='js/drip.js',v='rich-1') }}"></script>{% endblock %}

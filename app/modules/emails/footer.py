@@ -71,19 +71,24 @@ def footer(message, account, values, contact=None, job=None):
     return text, Markup(signature)
 
 
-def decorate(message, account, contact, values=None, job=None):
-    if not getattr(account, "mail_settings", None) and job is None:
+def decorate(message, account, contact, values=None, job=None, *, rich_body=None):
+    if not rich_body and not getattr(account, "mail_settings", None) and job is None:
         return
     base = tracking_base(account)
     text, html = footer(message, account, values or SAMPLE, contact, job)
     body = message.get_content().rstrip("\n")
-    if not html and not (base and job):
+    if not rich_body and not html and not (base and job):
         return
-    chunks = re.split(r"(https?://[^\s<>]+)", body)
-    content = "".join(
-        f'<a href="{escape(track_link(part, job, base))}">{escape(part)}</a>' if index % 2 else escape(part)
-        for index, part in enumerate(chunks)
-    ).replace("\n", "<br>")
+    if rich_body:
+        content = re.sub(r'href="(https?://[^"]+)"',
+                         lambda m: 'href="' + escape(track_link(unescape(m[1]), job, base)) + '"',
+                         rich_body)
+    else:
+        chunks = re.split(r"(https?://[^\s<>]+)", body)
+        content = "".join(
+            f'<a href="{escape(track_link(part, job, base))}">{escape(part)}</a>' if index % 2 else escape(part)
+            for index, part in enumerate(chunks)
+        ).replace("\n", "<br>")
     message.set_content((body + "\n\n" + text).strip())
     pixel = f'<img src="{base}/campaign-events/{job.token}/open.gif" width="1" height="1" alt="">' if base and job else ""
     message.add_alternative('<html><body>'+content+'<br><br>'+str(html)+pixel+'</body></html>', subtype="html")

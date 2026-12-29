@@ -100,3 +100,16 @@
   .dr-actions {gap:6px}
   #drip .dr-setup,.dr-compose,.dr-sequence {padding:15px}
 }
+
+.dr-rich {border:1px solid var(--border);border-radius:10px;margin:7px 0 16px;overflow:hidden}
+.dr-rich:focus-within {outline:2px solid var(--orange);outline-offset:1px}
+.dr-tools {display:flex;flex-wrap:wrap;gap:3px;padding:6px;background:var(--bg);border-bottom:1px solid var(--border)}
+.dr-tools button,#drip .dr-tools input[type=color] {display:grid;place-items:center;width:30px;height:30px;padding:4px;border:0;border-radius:6px;background:transparent;color:inherit;cursor:pointer}
+.dr-tools button:hover,.dr-tools button:focus-visible {background:var(--card);color:var(--orange)}
+.dr-body {white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;line-height:1.65;font-weight:400}
+.dr-rich .dr-body {min-height:230px;max-height:65vh;overflow:auto;resize:vertical;padding:14px;outline:0}
+.dr-rich .dr-body:empty:before {content:'Hi {first_name|there},';color:var(--muted);pointer-events:none}
+#drip .dr-body p {color:inherit;font:inherit;margin:0 0 1em}
+#drip .dr-body h2 {font-size:1.5em;margin:.5em 0}
+.dr-body a {color:#2563eb;text-decoration:underline}
+.dr-body ul,.dr-body ol {padding-left:1.6em;list-style:revert}

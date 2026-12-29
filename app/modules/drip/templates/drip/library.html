@@ -45,7 +45,14 @@
             </td>
             <td><div class="dr-actions">
               {% if item.status != 'Draft' %}<a class="btn compact" href="{{ url_for('.queue',sequence=item.id) }}">Queue</a>{% endif %}
-              <a class="btn compact" href="{{ link }}">{{ 'Edit' if item.status == 'Draft' else 'View' }}</a>
+              <a class="btn compact" href="{{ link }}">{{ 'Edit' if item.status in ('Draft', 'Paused') else 'View' }}</a>
+              {% if item.status == 'Paused' %}
+              <form method="post" action="{{ url_for('.copy_campaign', key=item.id) }}" onsubmit="this.querySelector('button').disabled=true">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="revision" value="{{ item.revision }}">
+                <button class="btn compact" type="submit" title="Copy as a new draft"><i data-lucide="copy"></i>Copy</button>
+              </form>
+              {% endif %}
               {% if item.status in ('Active', 'Paused') %}
               <button class="btn compact" data-url="{{ url_for('.status', key=item.id) }}"
                       data-revision="{{ item.revision }}" data-name="{{ item.name }}"
