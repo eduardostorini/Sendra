@@ -26,6 +26,8 @@ def track(token, index=None):
     from ..drip.models import DripMessage
     job = db.session.get(DripMessage, token) if len(token) == 32 else None
     if job:
+        if not (job.track_opens if index is None else job.track_clicks):
+            abort(404)
         source, key = "Drip", job.sequence_id
     else:
         job = CampaignDelivery.query.filter_by(token=token).first_or_404()
@@ -91,7 +93,7 @@ def feedback():
                                             f"Bearer {secret}".encode()):
         abort(403)
     data = request.get_json()
-    if not isinstance(data, dict) or data.get("event") not in ("reply", "bounce"):
+    if not isinstance(data, dict) or data.get("event") not in ("reply", "bounce", "auto_reply"):
         abort(400)
     match = re.fullmatch(r"<?sendra-([0-9a-f]{32})@[^<>\s]+>?", str(data.get("message_id")))
     if not match:
@@ -99,7 +101,10 @@ def feedback():
     job = CampaignDelivery.query.filter_by(token=match[1]).first_or_404()
     if job.status not in ("Sending", "Sent") or str(data.get("recipient", "")).strip().lower() != job.address.lower():
         abort(400)
-    if data["event"] == "reply":
+    if data["event"] == "auto_reply":
+        from ..contacts.engagement import record_auto_reply
+        record_auto_reply(job.contact_id)
+    elif data["event"] == "reply":
         if not job.replied:
             from app.saturation import feedback
             feedback(job.contact_id, "reply", f"campaign:{job.campaign_id}")

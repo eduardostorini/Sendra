@@ -274,7 +274,7 @@ def test_campaign_builder_and_separate_drafts(client):
     library = client.get("/s/campaigns")
     assert library.status_code == 200 and '/s/campaigns/new' in library.text
     editor = client.get("/s/campaigns/new?template=welcome").text
-    for label in ("Advanced", "Custom headers", "Attachments", "Other information"):
+    for label in ("Advanced", "Custom headers", "Attachments", "Campaign details", "Audience", "Review &amp; send"):
         assert label in editor
     assert 'name="include_unsubscribed" role="switch" checked' not in editor
     data = draft_data()
@@ -522,3 +522,35 @@ def test_campaign_multiple_lists_and_workspace(client, monkeypatch):
             delivery.deliver_list.run(batch)
         assert CampaignDelivery.query.filter_by(status="Sent").count() == len(sent) == 2
         assert CampaignDelivery.query.filter_by(address="person0@example.org").count() == 0
+
+def test_campaign_rate(client, monkeypatch):
+    from app.modules.emails import delivery
+    from app.modules.contacts.models import Contact
+    from datetime import timedelta
+    client.application.config["SMTP_HOST"] = "mock"
+    draft = save(client, draft_data(), "/s/campaigns/save").json
+    with client.application.app_context():
+        db.session.add_all([Contact(email=f"pace{i}@example.org") for i in range(2)])
+        db.session.commit()
+    sent, waits = [], []
+    monkeypatch.setattr(delivery.deliver_list, "delay", lambda batch: None)
+    monkeypatch.setattr(delivery.deliver_list, "apply_async", lambda args,countdown: waits.append(countdown))
+    monkeypatch.setattr(delivery, "send_smtp", sent.append)
+    def post(rate, **kw):
+        return client.post(draft["url"]+"/send-list", data=dict(scope="workspace", revision=draft["revision"], per_minute=rate, **kw))
+    for bad in ("0", "-1", "1.5", "1001"):
+        assert post(bad).status_code == 400
+    token = post("10").json["confirmation"]
+    assert post("11", confirmation=token).status_code == 409
+    batch = post("10", confirmation=token).json["batch"]
+    with client.application.app_context():
+        clock = delivery.now()
+        monkeypatch.setattr(delivery, "now", lambda: clock)
+        delivery.deliver_list.run(batch)
+        assert len(sent)==1 and waits==[6]
+        clock += timedelta(seconds=5)
+        delivery.deliver_list.run(batch)
+        assert len(sent)==1 and waits[-1]==1
+        clock += timedelta(seconds=1)
+        delivery.deliver_list.run(batch)
+        assert len(sent)==2

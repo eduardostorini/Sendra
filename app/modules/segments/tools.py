@@ -14,7 +14,7 @@ def tools():
         key = request.args.get("job")
         job = jobs.filter_by(id=key).first() if key else jobs.order_by(BackgroundJob.created_at.desc()).first()
         if job and job.status == "Queued":
-            return render_template("settings/tools.html", title="Ferramentas", active="settings", job=job)
+            return render_template("settings/tools.html", title="Tools", active="settings", job=job)
 
     counts = select(Membership.segment_id, func.count().label("total")).join(
         Contact, Contact.id == Membership.contact_id
@@ -56,5 +56,5 @@ def tools():
                 ).values(status="Failed", metadata_json={**job.metadata_json, "error": "Fila indisponível. Tente novamente."}))
                 db.session.commit()
         return redirect(url_for("tools", job=job_id), 303)
-    return render_template("settings/tools.html", title="Ferramentas", active="settings",
+    return render_template("settings/tools.html", title="Tools", active="settings",
                            sources=sources, job=job, limit=MAX_PARTS)

@@ -49,7 +49,7 @@ function dripEditor() {
     const email = day => ({day, subject:'', body:'', key:++nextKey});
     let countTimer, countRequest, reviewRequest, poll;
     const prospect = Number(new URLSearchParams(location.search).get('prospect_list'));
-    const create = () => ({name:'', calendar_id:'', stop_on_reply:true, list_ids:prospect?[prospect]:[], exclude_ids:[], account_id:data.accounts[0]?.id ?? '', steps:[email(1)], status:'Draft'});
+    const create = () => ({name:'', calendar_id:'', one_per_company:false, stop_conversion:false, stop_on_reply:true, track_opens:true, track_clicks:true, list_ids:prospect?[prospect]:[], exclude_ids:[], account_id:data.accounts[0]?.id ?? '', steps:[email(1)], status:'Draft'});
     return {
         ...data, item:create(), current:0, preview:false, busy:false,
         target:'body', dirty:false, notice:'',
@@ -108,7 +108,8 @@ function dripEditor() {
         summary(data) {
             const fmt = n=>n.toLocaleString('en-US');
             return fmt(data.new+data.continuing)+' eligible contacts'+(this.item.status==='Paused'
-                ? ' · '+fmt(data.continuing)+' continuing · '+fmt(data.new)+' new' : '');
+                ? ' · '+fmt(data.continuing)+' continuing · '+fmt(data.new)+' new' : '')
+                +(data.company_skipped ? ' · '+fmt(data.company_skipped)+' skipped by company limit' : '');
         },
         countAudience() {
             clearTimeout(countTimer);
@@ -123,8 +124,8 @@ function dripEditor() {
             countTimer=setTimeout(async ()=>{
                 const request=countRequest=new AbortController();
                 try {
-                    const {id,list_ids,exclude_ids}=this.item;
-                    const result=await dripPost(endpoint+'/audience',{id,list_ids,exclude_ids},request.signal);
+                    const {id,list_ids,exclude_ids,one_per_company}=this.item;
+                    const result=await dripPost(endpoint+'/audience',{id,list_ids,exclude_ids,one_per_company},request.signal);
                     if (!request.signal.aborted) {
                         this.audienceLabel=this.summary(result);
                         this.countReady=true;
@@ -364,3 +365,26 @@ function dripEditor() {
         }
     };
 }
+
+document.querySelectorAll('.dr-library button[data-results]').forEach(button => {
+    const panel = document.getElementById(button.getAttribute('aria-controls'));
+    const cell = panel.cells[0];
+    button.addEventListener('click', async () => {
+        const expand = panel.hidden;
+        panel.hidden = !expand;
+        button.setAttribute('aria-expanded', String(expand));
+        button.firstElementChild.textContent = expand ? '▾' : '▸';
+        if (!expand || cell.hasAttribute('aria-busy')) return;
+        cell.setAttribute('aria-busy', 'true');
+        cell.textContent = 'Loading email results…';
+        try {
+            const response = await fetch(button.dataset.results, {redirect: 'error'});
+            if (!response.ok) throw new Error();
+            cell.innerHTML = await response.text();
+        } catch {
+            cell.textContent = 'Could not load results. Close and reopen to retry.';
+        } finally {
+            cell.removeAttribute('aria-busy');
+        }
+    });
+});

@@ -45,17 +45,19 @@ GROUPS = {
     "Data Management": [
         ("custom-fields", "Custom Fields", "list-plus"),
         ("data-management", "Data Management", "database"),
-        ("tools", "Ferramentas", "wrench"),
+        ("tools", "Tools", "wrench"),
     ],
     "Automation": [
         ("calendars", "Calendars", "calendar-days"),
         ("background-jobs", "Background Jobs", "activity"),
     ],
     "Email": [
+        ("bounces", "Bounces", "mail-warning"),
         ("blacklist", "Global Blacklist", "ban"),
         ("email-accounts", "Email Accounts", "mail"),
         ("tracking", "Tracking", "link-2"),
-        ("deliverability", "Entregabilidade", "shield-check"),
+        ("utm-tracking", "UTM Tracking", "tags"),
+        ("deliverability", "Deliverability", "shield-check"),
         ("saturation", "Saturation", "gauge"),
         ("email-validation", "Email Validation", "mail-check"),
     ],
@@ -154,6 +156,9 @@ def details(section):
             ("Exports", ContactExport.query.filter_by(workspace_id=workspace_key()).count())]
     if section == "email-accounts":
         return "Sending accounts", SendingAccount.available()
+    if section == "bounces":
+        from .bounce_directory import directory
+        return "All workspaces", directory()
     if section == "blacklist":
         return "Suppressed emails and domains", []
     if section == "smtp-settings":

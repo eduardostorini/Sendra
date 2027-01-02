@@ -124,7 +124,7 @@
         {% if funnel.pipelines|length > 1 %}
           <select aria-label="Deal pipeline" onchange="location.href=this.value">
             {% for item in funnel.pipelines %}
-              <option value="{{ url_for('dashboard', days=days, pipeline=item.id, _anchor='deal-funnel') }}" {{ 'selected' if item.id == funnel.pipeline.id }}>{{ item.name }}</option>
+              <option value="{{ url_for('dashboard', days=days, month=monthly.month.strftime('%Y-%m'), pipeline=item.id, _anchor='deal-funnel') }}" {{ 'selected' if item.id == funnel.pipeline.id }}>{{ item.name }}</option>
             {% endfor %}
           </select>
         {% else %}<b>{{ funnel.pipeline.name }}</b>{% endif %}
@@ -146,5 +146,6 @@
       <p><a href="{{ url_for('deals.board') }}">Create a pipeline</a> to see your deals by stage.</p>
     {% endif %}
   </section>
+  {% include 'partials/monthly_funnel.html' %}
 </div>
 {% endblock %}

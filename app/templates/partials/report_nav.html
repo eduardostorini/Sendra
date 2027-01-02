@@ -1,0 +1,5 @@
+<nav class="rp-nav" aria-label="Reports">
+  {% for key,label in catalog.items() if key != 'ecommerce' %}
+    <a href="{{ url_for('reports',view=key,days=days) }}" {% if key==view %}aria-current="page"{% endif %}>{{ label }}</a>
+  {% endfor %}
+</nav>

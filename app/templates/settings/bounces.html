@@ -1,0 +1,26 @@
+<form class="pref-form" method="get">
+  <input type="search" name="q" value="{{ rows.q }}" maxlength="320" aria-label="Email or domain" placeholder="Email or domain">
+  <button class="btn primary">Search</button>
+  {% if rows.q %}<a href="{{ settings_url(section) }}">Clear</a>{% endif %}
+</form>
+<p>{{ '{:,}'.format(rows.total) }} unique addresses across all workspaces · Newest first</p>
+<div style="overflow:auto">
+<table style="width:100%;text-align:left;border-collapse:collapse;white-space:nowrap">
+  <thead><tr>{% for label in ['Email','Domain','Workspace','Source','Recorded / send time'] %}
+    <th style="padding:12px">{{ label }}</th>{% endfor %}</tr></thead>
+  <tbody>
+  {% for item in rows.entries %}
+    <tr style="border-top:1px solid #94a3b840">
+      {% for value in [item.email, item.email.split('@')[-1], 'Multiple' if item.first_space != item.last_space else item.first_space or '—', item.source, (item.stamp|browser_time).strftime('%d/%m/%Y %H:%M:%S') if item.stamp else '—'] %}
+      <td style="padding:12px">{{ value }}</td>
+      {% endfor %}
+    </tr>
+  {% else %}<tr><td colspan="5">No bounces found on this page.</td></tr>{% endfor %}
+  </tbody>
+</table>
+</div>
+<nav class="pref-row" aria-label="Pagination">
+  {% if rows.page > 1 %}<a class="btn" href="?page={{ rows.page-1 }}&amp;q={{ rows.q|urlencode }}">Previous</a>{% endif %}
+  <span>Page {{ rows.page }}</span>
+  {% if rows.page*50 < rows.total %}<a class="btn" href="?page={{ rows.page+1 }}&amp;q={{ rows.q|urlencode }}">Next</a>{% endif %}
+</nav>

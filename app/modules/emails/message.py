@@ -183,7 +183,7 @@ def delivery_options(draft, contact, attributes):
     return name, sender
 
 
-def message_file(draft, contact=None, attributes=None, *, user_address=None, custom_keys=None, delivery=None):
+def message_file(draft, contact=None, attributes=None, *, user_address=None, custom_keys=None, delivery=None, automation=None):
     name, sender = delivery_options(draft, None if user_address else contact, attributes or {})
     if not sender or not draft.subject:
         raise ValueError("Enter a subject and a From address to export the message.")
@@ -202,6 +202,14 @@ def message_file(draft, contact=None, attributes=None, *, user_address=None, cus
     for header in draft.headers:
         message[header["name"]] = header["value"]
     design = draft.design
+    params = {}
+    if automation or draft.is_campaign:
+        from app.utm import parameters, tagged_design
+        channel = "automation" if automation else "broadcast"
+        owner = automation or draft
+        params = parameters(owner.workspace_id, channel, automation.name if automation else draft.internal_name,
+                            owner.id, draft.subject, design.get("utm_mode"))
+        design = tagged_design(design, params)
     tracking_url = None
     if delivery:
         message["Message-ID"] = f"<sendra-{delivery.token}@{sender.rsplit('@', 1)[1]}>"
@@ -221,7 +229,7 @@ def message_file(draft, contact=None, attributes=None, *, user_address=None, cus
         plain.append("\n".join(personalize(item[key], values) for key in (
             "label", "text", "body", "left_title", "left", "right_title", "right", "author", "alt", "link", "url"
         ) if item.get(key) and not item[key].startswith("data:")))
-    plain_footer, html_footer = footer(message, account, values, contact, delivery)
+    plain_footer, html_footer = footer(message, account, values, contact, delivery, utm=params)
     if plain_footer:
         plain.append(plain_footer)
     message.set_content("\n\n".join(plain))

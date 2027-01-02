@@ -11,7 +11,7 @@
 </div>
 {% endmacro %}
 {% block content %}
-<link rel="stylesheet" href="{{ url_for('static',filename='css/emails.css',v='live-progress') }}">
+<link rel="stylesheet" href="{{ url_for('static',filename='css/emails.css',v='campaign-pace-2') }}">
 <div id="builder" class="mail-room" data-save="{{ url_for('.save',key=draft.id if draft else none) }}"
      data-preview="{{ url_for('.preview') }}" data-lookup="{{ url_for('deals.search_contacts') }}">
   <header class="mail-bar">
@@ -25,7 +25,7 @@
       <button class="btn primary" id="save" {% if locked %}hidden{% endif %}><i data-lucide="save"></i>Save draft</button>
       {% if active == 'campaigns' %}
       <button class="btn" id="send-test"><i data-lucide="mail-check"></i>Send test email</button>
-      <button class="btn primary" id="send-list" {% if locked or paused %}hidden{% endif %}><i data-lucide="send"></i>Send campaign</button>
+      <button class="btn primary" id="send-list" {% if locked or paused %}hidden{% endif %}><i data-lucide="send"></i>Review &amp; send</button>
       {% endif %}
     </div>
   </header>
@@ -34,11 +34,83 @@
   {% elif paused %}<p>Saved changes apply to pending recipients when you resume the campaign.</p>{% endif %}
   <p id="builder-error" role="alert" hidden></p>
   <div class="mail-basics mail-panel">
-    {% if active == 'campaigns' %}<h2 class="mail-info-heading">Other information</h2>{% endif %}
+    {% if active == 'campaigns' %}<h2 class="mail-info-heading">Campaign details</h2>{% endif %}
     {{ field('internal_name','Campaign name' if active == 'campaigns' else 'Internal Name','Name for your team',180) }}
     {{ field('subject','Subject','Add a subject line') }}
     {{ field('preheader','Preheader Text','Inbox preview text') }}
+    <div class="mail-field">
+      <label for="email-utm">UTM Tracking</label>
+      <select id="email-utm" name="utm_mode">
+        <option value="default">Use workspace default</option>
+        <option value="on" {{ 'selected' if data.design.get('utm_mode')=='on' }}>Enabled</option>
+        <option value="off" {{ 'selected' if data.design.get('utm_mode')=='off' }}>Disabled</option>
+      </select>
+    </div>
   </div>
+  {% if active == 'campaigns' %}
+  <section id="campaign-audience" class="mail-panel" aria-labelledby="audience-title" {% if locked or paused %}hidden{% endif %}>
+    <div class="audience-header">
+      <h2 id="audience-title"><i data-lucide="users"></i> Audience</h2>
+      <span id="campaign-count" role="status"></span>
+      <button type="button" class="btn compact" id="toggle-audience" aria-controls="audience-fields" aria-expanded="true">Collapse</button>
+    </div>
+    <progress id="audience-progress" aria-label="Recipient count" max="1" value="0"></progress>
+    <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:12px 0">
+      <label for="audience-rate" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+        <i data-lucide="timer"></i> Emails per minute
+        <input id="audience-rate" type="number" min="1" max="1000" step="1" inputmode="numeric" style="width:150px" placeholder="No extra limit" aria-describedby="audience-rate-help">
+      </label>
+      <small id="audience-rate-help" aria-live="polite">Optional for this send. Enter 10 to space emails 6 seconds apart.</small>
+    </div>
+    <div id="audience-fields">
+      <div class="audience-scope" role="radiogroup" aria-label="Recipient source">
+        <label><input type="radio" name="audience-mode" id="use-lists" checked>Selected lists</label>
+        <label><input type="radio" name="audience-mode" id="use-workspace">Entire workspace</label>
+      </div>
+      <div class="audience-grid">
+        <div>
+          <label id="include-label" for="campaign-list">Include lists</label>
+      <div id="campaign-lists">
+        <select id="campaign-list" aria-label="Add a list">
+          <option value="">Add a list…</option>
+          {% for segment in lists %}<option value="{{ segment.id }}" {{ 'selected' if request.args.get('prospect_list')|int==segment.id }}>{{ segment.name }}</option>{% endfor %}
+        </select>
+        <div id="chosen-lists"></div>
+        {% if not lists %}<p>No lists are ready. <a href="/s/segments">Manage lists</a></p>{% endif %}
+      </div>
+
+          <p id="workspace-info" hidden>All eligible contacts, including those without a list. Each address receives one email.</p>
+        </div>
+        <div>
+      <label for="exclude-list">Exclude lists</label>
+      <div>
+        <select id="exclude-list">
+          <option value="">Add a list to exclude…</option>
+          {% for segment in lists %}<option value="{{ segment.id }}">{{ segment.name }}</option>{% endfor %}
+        </select>
+        <div id="excluded-lists"></div>
+      </div>
+
+          <p>Exclusions always take priority.</p>
+        </div>
+        <div>
+    <label class="mail-field">Send group
+      <select id="send-group" {% if group_locked %}disabled data-locked{% endif %}>
+        <option value="">No group · This campaign only</option>
+        {% for group in send_groups %}
+          <option value="{{ group.id }}" {% if draft and draft.send_group_id == group.id %}selected{% endif %}>{{ group.name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+
+          <p>Skip addresses already queued or sent in this group. <a href="{{ url_for('send_groups.index') }}" target="_blank" rel="noopener">Manage groups</a></p>
+        </div>
+      </div>
+      <p id="audience-note"></p>
+      <p id="audience-error" role="alert"></p>
+    </div>
+  </section>
+  {% endif %}
   <div class="mail-workbench">
     <section class="mail-stage">
       <header class="mail-strip">
@@ -195,60 +267,21 @@
   <dialog id="campaign-send" aria-labelledby="send-heading">
     <style>
       #campaign-send{width:min(560px,95vw);max-height:92dvh;overflow:auto}
-      #campaign-send .audience{display:grid;gap:10px;margin:15px 0;font-size:14px}
-      #campaign-send .audience label{display:flex;align-items:center;gap:8px;font-weight:600}
-      #campaign-send .audience input{width:16px;height:16px;accent-color:var(--orange)}
-      #chosen-lists button,#excluded-lists button{background:var(--soft);border:0;padding:7px 10px;color:var(--text);border-radius:8px;margin:5px 5px 0 0;overflow-wrap:anywhere;font-size:13px}
-      #excluded-lists button{background:#dc262618;color:var(--text);border:1px solid #dc262640}
-      #campaign-send .summary-box{background:var(--bg);padding:14px;border:1px solid var(--border);border-radius:12px}
-      #campaign-send progress{width:100%;accent-color:var(--orange);height:10px}
-      #campaign-send #campaign-count{margin:4px 0;font-weight:600}
       #campaign-send .mail-actions{position:sticky;bottom:-24px;background:var(--card);padding:12px 0;flex-wrap:wrap}
       #campaign-send [hidden]{display:none!important}
     </style>
-    <h2 id="send-heading">Send campaign</h2>
+    <h2 id="send-heading">Review campaign</h2>
     <p id="campaign-subject"></p>
-    <div class="audience">
-      <label><input type="radio" name="audience-mode" id="use-lists" checked>One or more lists</label>
-      <div id="campaign-lists">
-        <select id="campaign-list" aria-label="Add a list">
-          <option value="">Add a list…</option>
-          {% for segment in lists %}<option value="{{ segment.id }}" {{ 'selected' if request.args.get('prospect_list')|int==segment.id }}>{{ segment.name }}</option>{% endfor %}
-        </select>
-        <div id="chosen-lists"></div>
-        {% if not lists %}<p>No lists are ready. <a href="/s/segments">Manage lists</a></p>{% endif %}
-      </div>
-      <label><input type="radio" name="audience-mode" id="use-workspace">All eligible contacts in this workspace</label>
-      <small>Includes contacts without a list. Each email address receives this campaign only once.</small>
-      <label for="exclude-list">Exclude these lists</label>
-      <div>
-        <select id="exclude-list">
-          <option value="">Add a list to exclude…</option>
-          {% for segment in lists %}<option value="{{ segment.id }}">{{ segment.name }}</option>{% endfor %}
-        </select>
-        <div id="excluded-lists"></div>
-      </div>
-      <small>Contacts on an excluded list will be skipped even if they are also on a selected list.</small>
-      <div class="summary-box">
-        <progress id="audience-progress" aria-label="Recipient count" max="1" value="0"></progress>
-        <p id="campaign-count" role="status"></p><small id="audience-note"></small>
-      </div>
-    </div>
-    <label class="mail-field">Send Group
-      <select id="send-group" {% if group_locked %}disabled data-locked{% endif %}>
-        <option value="">No group · This campaign only</option>
-        {% for group in send_groups %}
-          <option value="{{ group.id }}" {% if draft and draft.send_group_id == group.id %}selected{% endif %}>{{ group.name }}</option>
-        {% endfor %}
-      </select>
-    </label>
-    <p>Use the same group across lists and campaigns to skip addresses already queued or sent.
-      <a href="{{ url_for('send_groups.index') }}" target="_blank" rel="noopener">Manage groups</a>
-    </p>
+    <div id="review-total" role="status"></div>
+    <button type="button" id="edit-recipients" class="btn compact">Edit audience</button>
     <label class="mail-field">Schedule (optional) · {{ campaign_zone }}
       <input id="send-at" type="datetime-local">
     </label>
     <p>Leave blank to queue now. <a href="/s/status">Track scheduled sends</a></p>
+    <label class="mail-field">Emails per minute (optional)
+      <input id="send-rate" type="number" inputmode="numeric" min="1" max="1000" step="1" placeholder="No extra limit" aria-describedby="send-rate-help">
+    </label>
+    <p id="send-rate-help" aria-live="polite">Space out this send. Leave blank to use the existing sending limits.</p>
     <div id="mail-impact" data-impact></div>
     <p id="campaign-problem" role="alert"></p>
     <div class="mail-actions">
@@ -286,4 +319,4 @@
 </div>
 <script id="mail-data" type="application/json">{{ {'message':data,'blocks':blocks,'fonts':fonts}|tojson }}</script>
 {% endblock %}
-{% block scripts %}<script defer src="{{ url_for('static',filename='js/emails.js',v='audience-en-1') }}"></script>{% endblock %}
+{% block scripts %}<script defer src="{{ url_for('static',filename='js/emails.js',v='campaign-pace-2') }}"></script>{% endblock %}

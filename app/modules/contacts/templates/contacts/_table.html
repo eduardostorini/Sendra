@@ -32,7 +32,9 @@
 <th scope="col">Phone</th>
 {% if contact_lists is defined %}<th scope="col">Last email IP</th><th scope="col">Lists</th>{% endif %}
 {{ headers([('company_name','Company'),('job_title','Job title'),
-            ('location','Location'),('lifecycle_status','Lifecycle status'),('created_at','Created')], 'created_at',link) }}
+            ('location','Location')], 'created_at',link) }}
+<th scope="col">Tag</th>
+{{ headers([('lifecycle_status','Lifecycle status'),('created_at','Created')], 'created_at',link) }}
 <th></th></tr></thead><tbody>{% for c in contacts %}<tr><td><input type="checkbox" name="contact_ids" value="{{ c.id }}" aria-label="Select {{ c.full_name or c.email }}"></td><td><button class="star-btn {{ 'active' if c.favorite }}" formaction="{{ url_for('contacts.favorite',contact_id=c.id) }}" formmethod="post"><i data-lucide="star"></i></button></td><td><a class="contact-cell profile-link" title="View contact" href="{{ url_for('contacts.detail',contact_id=c.id) }}"><span class="avatar contact-avatar">{{ c.initials }}</span><b>{{ c.full_name or c.email }}</b></a><a class="sat-mark" data-pressure="{{c.id}}" href="/s/saturation/contacts?person={{c.id}}&q={{c.id}}">Pressure</a></td>
 {% for status in [(c.email_status if c.email else 'No email'), c.subscription_status] %}
   {% set label = (status or 'Unknown')|trim or 'Unknown' %}
@@ -67,7 +69,13 @@
       {% if c.company_name and domain %}<small>{{ domain }}</small>{% endif %}
     </span>
   </div>
-</td><td>{{ c.job_title or '—' }}</td><td>{{ location(c.country, c.city) }}</td><td><span class="status status-{{ c.lifecycle_status|lower|replace(' ','-') }}">{{ c.lifecycle_status }}</span></td><td><span title="{{ c.created_at }}">{{ (c.created_at|browser_time).strftime('%b %d, %Y') }}</span></td><td><div class="row-actions" x-data="{open:false}" @click.outside="open=false"><button type="button" class="icon-btn" @click="open=!open"><i data-lucide="more-horizontal"></i></button><div class="action-menu" x-show="open" style="display:none"><a href="{{ url_for('contacts.detail',contact_id=c.id) }}">View contact</a><a href="{{ url_for('contacts.edit',contact_id=c.id) }}">Edit contact</a>{% if segment %}
+</td><td>{{ c.job_title or '—' }}</td><td>{{ location(c.country, c.city) }}</td>
+<td><div style="display:flex;flex-wrap:wrap;gap:4px;min-width:120px;max-width:235px">
+{% for tag in c.engagement_tags %}
+<a class="status delivery-badge" data-status="{{ 'bounced' if tag=='Bounce' else 'valid' if tag=='Replied' else tag|lower }}"
+   href="{{ link(tag=tag) }}" title="Filter by {{ tag }}" style="white-space:nowrap;text-decoration:none">{{ tag }}</a>
+{% endfor %}
+</div></td><td><span class="status status-{{ c.lifecycle_status|lower|replace(' ','-') }}">{{ c.lifecycle_status }}</span></td><td><span title="{{ c.created_at }}">{{ (c.created_at|browser_time).strftime('%b %d, %Y') }}</span></td><td><div class="row-actions" x-data="{open:false}" @click.outside="open=false"><button type="button" class="icon-btn" @click="open=!open"><i data-lucide="more-horizontal"></i></button><div class="action-menu" x-show="open" style="display:none"><a href="{{ url_for('contacts.detail',contact_id=c.id) }}">View contact</a><a href="{{ url_for('contacts.edit',contact_id=c.id) }}">Edit contact</a>{% if segment %}
   {% if not segment.dynamic %}
     <button formaction="{{ members_url }}" name="remove" value="{{ c.id }}" onclick="return confirm('Remove this contact from the segment?')">Remove from segment</button>
   {% endif %}
@@ -79,6 +87,8 @@
     <a class="btn primary" href="{{ url_for('contacts.import_contacts', segment_id=segment.id) }}">Import contacts</a>
   {% endif %}
 </div>
+{% elif request.args.get('tag') %}
+<div class="empty-state"><h2>No matching contacts</h2><a class="btn compact" href="{{ link(tag=none) }}">Clear Tag filter</a></div>
 {% elif request.args.get('segment_id') %}
 <div class="empty-state"><h2>No matching contacts</h2><a class="btn compact" href="{{ link(segment_id=none) }}">Show all segments</a></div>
 {% else %}<div class="empty-state"><div class="empty-illustration"><i data-lucide="users-round"></i><span>+</span></div><h2>Your contacts will appear here</h2><p>Start building your audience by adding your first contact or importing an existing contact list.</p><div><a class="btn primary" href="{{ url_for('contacts.create') }}"><i data-lucide="plus"></i>Add Contact</a><a class="btn" href="{{ url_for('contacts.import_contacts') }}"><i data-lucide="upload"></i>Import Contacts</a></div></div>{% endif %}<script>if(window.lucide) lucide.createIcons()</script>

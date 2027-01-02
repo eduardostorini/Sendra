@@ -3,7 +3,7 @@
     if (!form) {
         if (document.querySelector('[data-refresh]')) {
             setTimeout(() => {
-                if (!document.activeElement.matches('input,select')) location.reload();
+                if (!document.activeElement.matches('input,select') && !document.querySelector('[form=merge-lists]:checked')) location.reload();
             }, 3500);
         }
         return;

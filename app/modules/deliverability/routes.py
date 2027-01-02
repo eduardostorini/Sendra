@@ -80,7 +80,7 @@ def view(page):
         return back(page)
     run = Run.query.filter_by(workspace_id=workspace).order_by(Run.created.desc()).first()
     senders = accounts(workspace) if admin() else []
-    return render_template("deliverability.html",title="Entregabilidade",active="settings",
+    return render_template("deliverability.html",title="Deliverability",active="settings",
                            page=page, pages=PAGES, data=data, config=cfg, monitor=monitor,
                            admin=admin(), senders=senders, states=STATES,
                            sources=SOURCES, run=run, workspace=workspace)

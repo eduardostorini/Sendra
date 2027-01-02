@@ -34,6 +34,21 @@ def test_workspace(client):
     assert client.get("/s/contacts/private/edit").status_code == 404
 
 
+def test_admin_workspace_picker(client):
+    client.application.config["ADMIN_IDS"] = "1"
+    page = client.get("/s/whatsapp")
+    assert page.status_code == 200
+    assert "Private Workspace" not in page.text
+    assert client.post("/s/settings/workspaces/switch", data={"workspace_id": "other"}).status_code == 403
+    with client.application.app_context():
+        user = db.session.get(AccountUser, 1)
+        user.workspaces.append(db.session.get(Workspace, "other"))
+        db.session.commit()
+    assert "Private Workspace" in client.get("/s/whatsapp").text
+    assert client.post("/s/settings/workspaces/switch", data={"workspace_id": "other"}).status_code == 303
+    assert client.get("/s/whatsapp").status_code == 200
+
+
 def test_membership_removed(client):
     with client.application.app_context():
         db.session.get(AccountUser, 1).workspaces = []

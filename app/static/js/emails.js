@@ -8,6 +8,7 @@
     const dialog = $('#mail-preview');
     const state = $('#save-state');
     let selected = -1;
+    let refreshAudience;
     let dirty = false;
     let saving = false;
     let changes = 0;
@@ -531,6 +532,7 @@
             pendingFiles = [];
             listFiles();
             dirty = snapshot !== changes;
+            refreshAudience?.();
             state.textContent = dirty ? 'Unsaved changes' : 'Saved';
             error();
             return result;
@@ -585,9 +587,28 @@
     }
     if ($('#send-list')) {
         const modal = $('#campaign-send');
+        const panel = $('#campaign-audience');
+        const toggle = $('#toggle-audience');
+        const fields = $('#audience-fields');
+        const reviewTotal = $('#review-total');
+        const audienceError = $('#audience-error');
+        function expand(open) {
+            fields.hidden = !open;
+            toggle.setAttribute('aria-expanded', String(open));
+            toggle.textContent = open ? 'Collapse' : 'Expand';
+        }
+        toggle.onclick = () => expand(fields.hidden);
+        function editAudience() {
+            if (modal.open) modal.close();
+            expand(true);
+            panel.scrollIntoView({block:'center',behavior:'smooth'});
+            (all.checked ? all : list).focus({preventScroll:true});
+        }
+        $('#edit-recipients').onclick = editAudience;
         const list = $('#campaign-list');
         const group = $('#send-group');
         const schedule = $('#send-at');
+        const rate = $('#send-rate');
         const confirm = $('#confirm-send');
         const count = $('#campaign-count');
         const problem = $('#campaign-problem');
@@ -630,6 +651,7 @@
             if (!all.checked) for (const id of chosen) body.append('segment',id);
             body.set('pressure_plan',impact.querySelector('select')?.value||'auto');
             body.set('send_group',group.value);
+            if (rate.value) body.set('per_minute', String(rate.valueAsNumber));
             if (schedule.value) body.set('schedule',schedule.value);
             body.set('revision',message.revision);
             const url = root.dataset.save.replace(/\/save$/, '/send-list');
@@ -655,6 +677,7 @@
                     meter.max = step.total || 1;
                     meter.value = step.processed;
                     count.textContent = fmt(step.processed)+' of '+fmt(step.total)+' reviewed · '+fmt(step.planned)+' planned';
+                    if (modal.open) reviewTotal.textContent = count.textContent;
                 }
             }
             throw new Error('The count was interrupted. Update your selection to try again.');
@@ -662,12 +685,16 @@
 
         $('#send-list').onclick = async () => {
             if (saving || sending) return;
+            if (!all.checked && !chosen.size) {
+                editAudience();
+                audienceError.textContent = 'Choose a list or select Entire workspace before reviewing.';
+                return;
+            }
             if (dirty || !message.revision) {
                 if (!await save() || dirty) return;
             }
             $('#campaign-subject').textContent = message.subject || '(No subject)';
             modal.showModal();
-            addList();
             review();
         };
         function review() {
@@ -678,12 +705,20 @@
             confirmation = '';
             confirm.disabled = true;
             confirm.textContent = 'Send campaign';
-            problem.textContent = note.textContent = '';
+            problem.textContent = note.textContent = audienceError.textContent = '';
+            reviewTotal.textContent = 'Checking recipients…';
+            $('#workspace-info').hidden = !all.checked;
+            $('#include-label').hidden = all.checked;
             impact.hidden = true;
             $('#campaign-lists').hidden = all.checked;
             if (!all.checked && !chosen.size) {
                 meter.value = 0;
                 count.textContent = 'Add a list to count recipients.';
+                return;
+            }
+            if (!message.revision) {
+                meter.value = 0;
+                count.textContent = 'Save the draft to count recipients.';
                 return;
             }
             meter.removeAttribute('value');
@@ -694,36 +729,70 @@
                     const data = await listRequest(null,controller.signal);
                     if (id !== requestId) return;
                     meter.max = meter.value = 1;
-                    count.textContent = fmt(data.planned)+(data.planned===1?' recipient':' recipients')+' · '+fmt(data.count)+' reviewed';
+                    count.textContent = fmt(data.planned)+(data.planned===1?' recipient':' recipients')+(data.planned===data.count?'':' · '+fmt(data.count)+' reviewed');
                     note.textContent = (all.checked ? 'Entire workspace' : chosen.size+(chosen.size===1?' list':' lists'))+
                         ' · '+fmt(data.group_skipped)+' duplicate or reserved addresses skipped.';
                     if (excluded.size) note.textContent += ' Excluded by list: '+fmt(data.list_excluded)+'.';
                     if (message.include_unsubscribed) note.textContent += ' The option to include unsubscribed contacts is enabled.';
                     if (message.bcc) note.textContent += ' Bcc on every email: '+message.bcc;
+                    if (!modal.open) return;
+                    reviewTotal.textContent = count.textContent;
+                    const scope = all.checked ? 'Entire workspace' : chosen.size+(chosen.size===1?' selected list':' selected lists');
+                    el('p',scope+(excluded.size?' · '+excluded.size+(excluded.size===1?' excluded list':' excluded lists'):''),reviewTotal);
+                    const warnings = [message.include_unsubscribed && 'Includes unsubscribed contacts.',
+                                      message.bcc && 'Bcc on every email: '+message.bcc].filter(Boolean);
+                    if (warnings.length) el('p',warnings.join(' '),reviewTotal);
                     problem.textContent = data.problem;
                     impact.hidden = false;
                     window.sendraImpact(impact,data.impact,review);
                     confirmation = data.confirmation;
-                    confirm.disabled = !!data.problem || !data.planned;
+                    confirm.disabled = !visibleRate.validity.valid || !rate.validity.valid || !!data.problem || !data.planned;
                     confirm.textContent = (schedule.value ? 'Schedule for ' : 'Send to ')+fmt(data.planned);
                 } catch (err) {
                     if (id !== requestId) return;
                     meter.value = 0;
                     count.textContent = 'Could not count recipients.';
-                    problem.textContent = err.message;
+                    if (modal.open) {
+                        reviewTotal.textContent = count.textContent;
+                        problem.textContent = err.message;
+                    } else audienceError.textContent = err.message;
                 }
             },250);
         }
         list.onchange = () => { addList(); review(); };
         excludeList.onchange = () => { addList(excludeList, excluded, '#excluded-lists'); review(); };
+        const visibleRate = $('#audience-rate');
+        visibleRate.oninput = rate.oninput = event => {
+            const source = event.target;
+            const target = source === rate ? visibleRate : rate;
+            target.value = source.value;
+            if (source.validity.badInput) {
+                ++requestId;
+                controller?.abort();
+                clearTimeout(timer);
+                confirmation = '';
+                confirm.disabled = true;
+                $('#audience-rate-help').textContent = $('#send-rate-help').textContent = 'Enter a whole number from 1 to 1,000.';
+                return;
+            }
+            $('#audience-rate-help').textContent = $('#send-rate-help').textContent = !rate.validity.valid ? 'Enter a whole number from 1 to 1,000.' :
+                rate.value ? 'One email every ' + Number((60/rate.valueAsNumber).toFixed(3)) + ' seconds or slower. Daily limits still apply.' :
+                'Space out this send. Leave blank to use the existing sending limits.';
+            review();
+        };
         schedule.oninput = group.onchange = all.onchange = $('#use-lists').onchange = review;
         $('#cancel-send').onclick = () => modal.close();
         modal.onclose = () => {
             ++requestId;
             clearTimeout(timer);
             controller?.abort();
-            $('#use-lists').checked = true;
+            if (!confirmation) review();
         };
+        if (!panel.hidden) {
+            refreshAudience = review;
+            addList();
+            review();
+        }
         modal.oncancel = event => { if (sending) event.preventDefault(); };
         confirm.onclick = async () => {
             if (!confirmation || sending) return;
@@ -733,8 +802,9 @@
                 return;
             }
             sending = true;
+            $('#edit-recipients').disabled = true;
             modal.querySelectorAll('[name=audience-mode],#mail-impact select').forEach(el => el.disabled = true);
-            confirm.disabled = schedule.disabled = group.disabled = excludeList.disabled = list.disabled = $('#cancel-send').disabled = true;
+            confirm.disabled = visibleRate.disabled = rate.disabled = schedule.disabled = group.disabled = excludeList.disabled = list.disabled = $('#cancel-send').disabled = true;
             try {
                 const result = await listRequest(confirmation);
                 const progress = new URL(root.dataset.save, location.origin);
@@ -747,8 +817,9 @@
                 list.value = '';
             } finally {
                 sending = false;
+                $('#edit-recipients').disabled = false;
                 modal.querySelectorAll('[name=audience-mode],#mail-impact select').forEach(el => el.disabled = false);
-                schedule.disabled = false;
+                visibleRate.disabled = rate.disabled = schedule.disabled = false;
                 group.disabled = group.hasAttribute('data-locked');
                 excludeList.disabled = list.disabled = $('#cancel-send').disabled = false;
                 confirmation = '';

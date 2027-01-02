@@ -9,6 +9,7 @@ from .modules.contacts.custom_fields import attribute_stats, definitions
 from .modules.contacts.models import Contact, ContactImport
 from .modules.deals.models import Deal, Pipeline, Stage
 from .modules.segments.filters import IMPORT_FIELDS
+from .monthly_funnel import monthly_funnel
 from .settings import browser_time, browser_timezone
 
 
@@ -109,7 +110,8 @@ def dashboard():
         ("Top industries", top_contact_values(contacts, Contact.industry)),
     ]
     imports = ContactImport.query.order_by(ContactImport.created_at.desc()).limit(5).all()
-    return render_template("dashboard.html", title="Dashboard", active="dashboard",
-                           total=total, subscribed=subscribed, quality=quality, deals=deals, funnel=deal_funnel(),
+    funnel = deal_funnel()
+    return render_template("dashboard.html", monthly=monthly_funnel(today, funnel), title="Dashboard", active="dashboard",
+                           total=total, subscribed=subscribed, quality=quality, deals=deals, funnel=funnel,
                            days=days, series=series, peak=max(n for _, n in series),
                            rankings=rankings, imports=imports, field_rows=contact_summary(contacts) if total else [])

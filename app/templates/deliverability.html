@@ -30,14 +30,14 @@
 {% block content %}
 <link rel="stylesheet" href="{{ url_for('static',filename='css/delivery.css',v='delivery2') }}">
 <div class="dv" id="dv" data-page="{{ page }}" data-workspace="{{ workspace }}" data-run="{{ run.id if run and not run.finished else '' }}">
-<aside class="dv-menu" aria-label="Entregabilidade">
+<aside class="dv-menu" aria-label="Deliverability">
 <button type="button" class="dv-btn dv-nav-toggle" aria-expanded="false" aria-controls="dv-sections"><i data-lucide="shield-check"></i> {{ pages[page][0] }} <i data-lucide="chevron-down"></i></button>
 <nav class="dv-nav" id="dv-sections">
 {% for key, pair in pages.items() %}<a {% if page==key %}aria-current="page"{% endif %} href="{{ base }}/{{ key }}{{ '?'+request.query_string.decode() if request.query_string else '' }}"  class="{{ 'here' if page==key }}"><i data-lucide="{{ pair[1] }}"></i>{{ pair[0] }}</a>{% endfor %}
 </nav></aside>
 <div class="dv-body">
 <header class="dv-top">
-  <div><h1>{{ 'Entregabilidade' if page=='overview' else pages[page][0] }}</h1>
+  <div><h1>{{ 'Deliverability' if page=='overview' else pages[page][0] }}</h1>
   <small><i data-lucide="clock-3"></i> {{ 'Última verificação · '+data.last.strftime('%d/%m/%Y às %H:%M UTC') if data.last else 'Aguardando a primeira verificação' }}</small></div>
   <div class="dv-actions"><details class="dv-export"><summary class="dv-btn"><i data-lucide="download"></i>Exportar</summary>
     <div>{% for fmt in ('pdf','csv','xlsx') %}<a href="{{ base }}/export/{{ fmt }}?{{ request.args|urlencode }}">{{ fmt|upper }}</a>{% endfor %}</div></details>
@@ -76,7 +76,7 @@
 <div class="dv-pair wide"><section class="dv-panel"><h3>Localização dos IPs</h3><div id="dv-map"><p class="dv-empty">Cadastre um IP e configure as bases GeoLite2 para visualizar a localização aproximada.</p></div></section>
 {{ plot('lists','Situação das blacklists',260,'Nenhum resultado de blacklist disponível.') }}</div>
 {{ domain_table }}
-<div class="dv-pair">{{ plot('providers','Entregabilidade por provedor') }}{{ plot('reasons','Motivos de bounce') }}</div>
+<div class="dv-pair">{{ plot('providers','Deliverability by provider') }}{{ plot('reasons','Motivos de bounce') }}</div>
 {{ ip_table }}
 <div class="dv-pair wide">{{ grid('Recomendações prioritárias','top','Prioridade|Alvo|Problema|Detalhes') }}{{ grid('Alertas recentes','latest','Data|Ocorrência|Ação','Nenhum alerta no período.') }}</div>
 {{ plot('scores','Score e listagens ao longo do tempo',226,'Execute uma verificação para iniciar o histórico.') }}

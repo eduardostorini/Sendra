@@ -24,6 +24,9 @@
     {% endfor %}
   </section>
   {% endif %}
+  {% if not contact.deleted_at %}
+  <a class="btn" href="{{ url_for('email_tracking',contact=contact.id) }}"><i data-lucide="mail-open"></i>Email Tracking</a>
+  {% endif %}
   {% include 'contacts/_notes.html' %}
   <section class="timeline-card"><div class="card-title"><div><h2>Activity timeline</h2><p>Every interaction with this contact.</p>{% if contact.activities|selectattr("type", "in", ["tracking_open","tracking_click"])|first %}{{ attribution() }}{% endif %}</div></div>
   <div class="timeline">{% for event in contact.activities %}<article><span class="timeline-icon"><i data-lucide="{{ 'notebook-pen' if event.type=='note_added' else 'user-plus' if event.type=='created' else 'pencil' if event.type=='updated' else 'activity' }}"></i></span><div><b>{{ event.description }}{% if event.metadata_json and 'points' in event.metadata_json %} · {{ '+' if event.metadata_json.points|float > 0 }}{{ event.metadata_json.points }} pts{% endif %}</b>{% if event.type in ("tracking_open","tracking_click") and event.metadata_json.ip %}<p>{{ email_ip(event) }}</p>{% endif %}<p>{{ event.source }} · {{ (event.created_at|browser_time).strftime('%b %d, %Y at %H:%M') }}</p></div></article>{% else %}<div class="empty-mini">No activity recorded yet.</div>{% endfor %}</div></section>

@@ -77,6 +77,8 @@
       {% endif %}
       {% if section in ('workspaces', 'platform-settings') %}
         {% include 'settings/workspaces.html' %}
+      {% elif section=='bounces' %}
+        {% include 'settings/bounces.html' %}
       {% elif section=='blacklist' %}
         {% include "settings/blacklist_import.html" %}
         <form class="pref-form" method="post" action="{{ url_for('save_blacklist') }}">

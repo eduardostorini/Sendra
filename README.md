@@ -29,16 +29,9 @@ cp .env.example .env
 
 Open `.env` and replace `SECRET_KEY` and `POSTGRES_PASSWORD` with two different random values. Run `openssl rand -hex 32` twice to generate them. Keep this file private. You can explore the CRM before connecting an email provider.
 
-**2. Initialize a new database**
+**2. Start Sendra**
 
-Run this step **once, on a fresh installation only**. It creates the current schema directly because an older migration references a table before creating it. The command checks that the database is empty before marking the schema as current.
-
-```bash
-docker compose build web
-docker compose run --rm --entrypoint python web -c "from wsgi import app; from app.extensions import db; from flask_migrate import stamp; app.app_context().push(); assert not db.inspect(db.engine).get_table_names(); db.create_all(); stamp()"
-```
-
-**3. Start Sendra**
+Empty schemas are initialized automatically. Existing databases use Alembic migrations.
 
 ```bash
 docker compose up -d --build

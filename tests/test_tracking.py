@@ -66,3 +66,14 @@ def test_invalid_host(client):
     for host in ["app.example.org", "localhost", "127.0.0.1", "host.org/path", "host.org:8000"]:
         client.post(f"/s/tracking/{account.id}", data={"domain": host})
         assert not account.mail_settings.get("tracking_domain")
+
+def test_tracking_field_keeps_saved_domain(client):
+    with patch.object(tracking, "cname_matches", return_value=False):
+        for domain in ["first.example.org", "second.example.org", "first.example.org"]:
+            page = client.post("/s/tracking", data={"domain": domain}, follow_redirects=True)
+            assert f'id="trk-host" name="domain" value="{domain}"' in page.text
+        client.post("/s/tracking", data={"domain": "second.example.org", "recheck": "1"})
+        assert 'id="trk-name">first.example.org</code>' in client.get("/s/tracking").text
+        with client.session_transaction() as state:
+            state.pop("tracking_form")
+        assert 'id="trk-name">second.example.org</code>' in client.get("/s/tracking").text

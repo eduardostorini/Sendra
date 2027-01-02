@@ -1,0 +1,40 @@
+<link rel="stylesheet" href="{{ url_for('static', filename='css/monthly_funnel.css') }}">
+<section id="monthly-funnel" data-series='{{ monthly.data|tojson }}' data-length="{{ monthly.length }}">
+  <div class="mf-head">
+    <form action="{{ url_for('dashboard',_anchor='monthly-funnel') }}">
+      <input type="hidden" name="days" value="{{ days }}">
+      {% if funnel %}<input type="hidden" name="pipeline" value="{{ funnel.pipeline.id }}">{% endif %}
+      <label>Period <input type="month" name="month" min="1900-01" max="{{ monthly.today.strftime('%Y-%m') }}" value="{{ monthly.month.strftime('%Y-%m') }}" onchange="if(this.checkValidity() && this.value)this.form.requestSubmit()"></label>
+    </form>
+    <span>Updated {{ monthly.today.strftime('%d %b %Y') }}</span>
+    {% if funnel %}<b>{{ funnel.pipeline.name }}</b>{% endif %}
+  </div>
+  <div class="mf-cards">
+    {% for label in ['Visitors','Leads','Opportunities','Sales'] %}
+      {% set item=monthly.data[loop.index0] %}
+      {% set base=item.prior[-1] %}
+      <button type="button" aria-pressed="{{ 'true' if loop.index==2 else 'false' }}" data-label="{{ label }}" data-link="{{ url_for('reports',view=['site','contact-trends','deals','revenue'][loop.index0]) }}">
+        <span>{{ label }}</span>
+        <strong>{{ '{:,}'.format(item.total) }}</strong>
+        <small>{% if item.change %}<i class="{{ 'down' if item.change<0 }}">{{ '↓' if item.change<0 else '↑' }}</i>{% endif %}
+          {{ '{:,.2%}'.format(item.change|abs/base) if base else ('New' if item.total else '0%') }}
+          ({{ '{:+,}'.format(item.change) if item.change else '0' }})</small>
+        {% if not loop.last %}<em title="Next stage divided by this stage">{{ '{:.0%}'.format(monthly.data[loop.index].total/item.total) if item.total else '—' }}</em>{% endif %}
+      </button>
+    {% endfor %}
+  </div>
+  <div class="mf-head"><b aria-live="polite" id="mf-title"></b><a id="mf-link"></a></div>
+  <div class="mf-plot">
+    <div class="mf-scale"></div>
+    <svg viewBox="0 0 1000 220" preserveAspectRatio="none" role="img" aria-labelledby="mf-title">
+      <defs><linearGradient id="mf-fill" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#9846e4" stop-opacity=".24"/><stop offset="1" stop-color="#9846e4" stop-opacity=".04"/></linearGradient></defs>
+      <path fill="url(#mf-fill)"></path>
+      <path fill="none" stroke="#98a3b7" stroke-dasharray="3 5"></path>
+      <path fill="none" stroke="#9944de"></path>
+    </svg>
+    <div class="mf-days"></div>
+  </div>
+  <div class="mf-key">{{ monthly.month.strftime('%B %Y') }} <span>{{ monthly.previous.strftime('%B %Y') }}</span></div>
+  <p>Daily cumulative totals compared with the same days last month. Visitors are unique per month. Leads are new contacts. Opportunities are deals created in the selected pipeline. Sales are those deals currently won. Ratios compare totals across stages and may exceed 100%.</p>
+</section>
+<script defer src="{{ url_for('static', filename='js/monthly_funnel.js') }}"></script>

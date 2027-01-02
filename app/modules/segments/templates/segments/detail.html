@@ -8,6 +8,7 @@
     {% if segment.description %}<p>{{ segment.description }}</p>{% endif %}
   </div>
   <div class="segment-actions">
+    <a class="btn" href="{{ url_for('contacts.export_file', segment_id=segment.id, format='csv') }}" download="sendra-segment-{{ segment.id }}.csv" title="Export all contacts in this segment, ignoring table filters"><i data-lucide="download"></i>Export entire segment (CSV)</a>
     <a class="btn" href="{{ url_for('segments.edit',segment_id=segment.id) }}">Edit segment</a>
     {% if segment.dynamic %}
       <form method="post" action="{{ url_for('segments.rebuild',segment_id=segment.id) }}">

@@ -34,6 +34,7 @@ def current_checks(now, workspace_id=None):
     ).group_by(activity.contact_id).subquery()
     state = activity.metadata_json["state"].as_string()
     status = case(
+        (Contact.email_status.in_(['Valid', 'Bounced']), Contact.email_status),
         (db.and_(state == "Queued", activity.created_at > now - QUEUE_TIMEOUT), "Queued"),
         (db.and_(state == "Checking", activity.created_at > now - CHECK_TIMEOUT), "Checking"),
         (state.in_(("Queued", "Checking", "Inconclusive")), "Inconclusive"),
@@ -143,7 +144,7 @@ def schedule_checks(key):
 
 def prepare_checks(key, status, term, maximum, report):
     checks = current_checks(utcnow(), key).c
-    scope = filtered_checks(checks, status, term).where(checks.status.not_in(BUSY)).subquery()
+    scope = filtered_checks(checks, status, term).where(checks.status.not_in((*BUSY, 'Valid', 'Bounced'))).subquery()
     locked = (select(Contact.id).join(scope, Contact.id == scope.c.id)
               .order_by(Contact.id).limit(maximum + 1).with_for_update(of=Contact, skip_locked=True))
     ids = db.session.scalars(locked).all()
@@ -154,7 +155,7 @@ def prepare_checks(key, status, term, maximum, report):
         db.session.rollback()
         return "More emails now match this filter. Review the new count and try again."
     checks = current_checks(utcnow(), key).c
-    eligible = filtered_checks(checks, status, term).where(checks.status.not_in(BUSY)).subquery()
+    eligible = filtered_checks(checks, status, term).where(checks.status.not_in((*BUSY, 'Valid', 'Bounced'))).subquery()
     submitted, available = queue_checks(ids, eligible, maximum, report)
     if not available:
         return f"Queue unavailable. {submitted:,} submitted. Retry the remaining emails."

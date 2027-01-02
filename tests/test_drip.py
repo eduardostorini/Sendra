@@ -114,7 +114,7 @@ def test_account_imap_and_footer(studio, monkeypatch):
     assert "https://click.example.org"+path in html
     assert client.get(path + "/open.gif", environ_base={"REMOTE_ADDR": "8.8.8.8"}).status_code == 200
     assert "8.8.8.8" in client.get("/s/contacts/" + entry.contact_id).text
-    assert client.get(path + "/0").location == "https://shop.example.org/welcome"
+    assert client.get(path + "/0").location == "https://shop.example.org/welcome?utm_source=email&utm_medium=sequence"
     monkeypatch.setattr(inbox, "read_replies", lambda config, since: [(entry.address.lower(), str(email["Message-ID"]))])
     assert inbox.sync_replies() == []
     db.session.expire_all()

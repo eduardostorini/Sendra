@@ -64,7 +64,7 @@ def compose(account, step, contact):
     return raw
 
 
-def compose_with_thread(account, step, contact, previous, delivery=None):
+def compose_with_thread(account, step, contact, previous, delivery=None, sequence=None):
     extra = db.session.get(SegmentAttributes, contact.id)
     values = recipient_values(contact, extra.attributes if extra else {})
     values["domain"] = _contact_domain(contact.email, contact.company_domain, contact.website)
@@ -91,13 +91,16 @@ def compose_with_thread(account, step, contact, previous, delivery=None):
     if not subject or not body.strip():
         raise ValueError("Empty personalized email")
     message["Subject"] = subject
-    message.set_content(body)
-    rich = step.get("body_html")
+    from app.utm import parameters, tag_html, tag_text
+    params = parameters(contact.workspace_id, "sequence", sequence.name, sequence.id,
+                        step["subject"], step.get("utm_mode")) if sequence else {}
+    message.set_content(tag_text(body, params))
+    rich = tag_html(step.get("body_html") or "", params)
     if rich:
         safe = {key: escape(str(value)) if value is not None else "" for key, value in values.items()}
         rich = "".join(part if part.startswith("<") else personalize(part, safe)
                        for part in re.split(r"(<[^>]*>)", rich))
-    decorate(message, account, contact, values, delivery, rich_body=rich)
+    decorate(message, account, contact, values, delivery, rich_body=rich, utm=params)
     return message.as_bytes(), dict(id=message_id, subject=subject, references=references)
 
 
@@ -147,6 +150,8 @@ def reserve(day, blocked=()):
         db.session.commit()
         return False
     week = calendar.windows if calendar else None
+    if calendar and (sequence.audience or {}).get("calendar_zone"):
+        now = now.astimezone(ZoneInfo(sequence.audience["calendar_zone"]))
     opening = next_open(week, now)
     if opening > now:
         set_slot(sequence, opening.astimezone(timezone.utc))
@@ -156,6 +161,7 @@ def reserve(day, blocked=()):
     eligible = db.session.scalar(recipients(
         sequence.list_ids, sequence.exclude_ids, job.address).where(Contact.id == job.contact_id))
     if (not eligible or not contact or contact.email != job.address
+            or ((sequence.audience or {}).get("stop_conversion") and contact.lifecycle_status=="Customer")
             or GlobalSuppression.matches(job.address)
             or contact.subscription_status in ("Blocked", "Blacklisted", "Unsubscribed", "Manually Unsubscribed")):
         job.status = "Skipped"
@@ -170,9 +176,12 @@ def reserve(day, blocked=()):
         return account.id
     try:
         delivery = None
-        if tracking_base(account) or (account.mail_settings or {}).get("provider") == "postal":
-            delivery = DripMessage(token=uuid.uuid4().hex, sequence_id=sequence.id, contact_id=contact.id, links=[])
-        raw, thread = compose_with_thread(account, sequence.steps[job.step], contact, job.thread, delivery)
+        tracking = sequence.tracking
+        if not tracking_base(account):
+            tracking = dict(track_opens=False, track_clicks=False)
+        if any(tracking.values()) or (account.mail_settings or {}).get("provider") == "postal":
+            delivery = DripMessage(token=uuid.uuid4().hex, sequence_id=sequence.id, contact_id=contact.id, links=[], **tracking)
+        raw, thread = compose_with_thread(account, sequence.steps[job.step], contact, job.thread, delivery, sequence)
         if delivery:
             db.session.add(delivery)
     except ValueError:

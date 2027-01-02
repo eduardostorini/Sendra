@@ -19,7 +19,7 @@ from ..points.tasks import send_smtp
 from ..segments.models import Membership, Segment, SegmentAttributes
 from .message import message_file
 from .mailbox import configured, deliver_via, find_account
-from .models import CampaignDelivery, EmailDraft, SendGroup
+from .models import CampaignPace, CampaignDelivery, EmailDraft, SendGroup
 
 
 def available_lists():
@@ -129,10 +129,14 @@ def empty_audience_message(draft, selection):
 
 def send_list(draft, selection, confirmation, group_id=None, scheduled_at=None, pressure_plan="auto", exclusions=()):
     from app.saturation_views import simulate, simulation_steps
+    rate = request.form.get("per_minute", "").strip()
+    if rate and (len(rate)>4 or not rate.isascii() or not rate.isdigit() or not 1 <= int(rate) <= 1000):
+        return jsonify(error="Enter 1 to 1,000 emails per minute or leave the field blank."), 400
+    rate = int(rate) if rate else None
     recipients, skipped, origins, removed = audience(draft, selection, group_id, exclusions)
     source = selection[0] if len(selection) == 1 else None
     def signature(planned):
-        payload = (draft.id, draft.revision, selection, exclusions, group_id, scheduled_at, pressure_plan,
+        payload = (draft.id, draft.revision, selection, exclusions, group_id, scheduled_at, pressure_plan, rate,
                    [(key, address, key in planned) for key, address in recipients])
         return hashlib.sha256(str(payload).encode()).hexdigest()
 
@@ -180,6 +184,8 @@ def send_list(draft, selection, confirmation, group_id=None, scheduled_at=None, 
             draft.send_group_id = group_id
             db.session.flush()
         batch = str(uuid.uuid4())
+        if rate:
+            db.session.add(CampaignPace(batch=batch, campaign_id=draft.id, per_minute=rate))
         CampaignDelivery.query.filter_by(campaign_id=draft.id, status="Failed").filter(
             CampaignDelivery.contact_id.in_([key for key, _ in recipients])
         ).delete()
@@ -216,6 +222,7 @@ def deliver_list(batch):
         CampaignDelivery.batch == batch, CampaignDelivery.status == "Queued",
         db.or_(CampaignDelivery.scheduled_at.is_(None), CampaignDelivery.scheduled_at <= now())
     ).order_by(CampaignDelivery.contact_id).limit(500)).all()
+    paced = bool(keys) and db.session.get(CampaignPace, batch) is not None
     workspace_fields = {}
     for campaign_id, contact_id in keys:
         draft = None
@@ -226,6 +233,17 @@ def deliver_list(batch):
         if not job:
             db.session.rollback()
             continue
+        if paced:
+            # Serialize reservations even when Beat and a retry pick up the same batch.
+            pace = db.session.get(CampaignPace, batch, with_for_update=True, populate_existing=True)
+            stamp = now()
+            if pace.next_at:
+                wait = (pace.next_at.replace(tzinfo=stamp.tzinfo) if pace.next_at.tzinfo is None else pace.next_at) - stamp
+                if wait.total_seconds() > 0:
+                    db.session.rollback()
+                    deliver_list.apply_async(args=[batch], countdown=wait.total_seconds())
+                    return
+            pace.next_at = stamp + timedelta(microseconds=(60000000 + pace.per_minute - 1) // pace.per_minute)
         job.started_at = now()
         job.status = "Sending"
         job.finished_at = None

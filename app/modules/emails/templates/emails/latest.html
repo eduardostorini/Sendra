@@ -1,0 +1,40 @@
+<link rel="stylesheet" href="{{ url_for('static',filename='css/latest_campaign.css') }}">
+<section class="latest-mail" aria-label="Latest email campaign">
+  <div class="lm-info">
+    <h2>Latest email campaign</h2>
+    {% if latest %}
+    <a href="{{ url_for('.progress',key=latest.campaign.id) }}">{{ latest.campaign.internal_name }} ↗</a>
+    <span>Created {{ latest.created.strftime('%d %b %Y · %H:%M') }}</span>
+    <small>Updated {{ latest.updated.strftime('%d %b %Y · %H:%M') }}</small>
+    {% else %}<span>Send your first campaign to see its delivery and engagement here.</span>{% endif %}
+  </div>
+  {% if latest %}
+  <div class="lm-body">
+    <div class="lm-chart">
+      {% for i in range(5) %}
+      <div class="lm-line" style="bottom:{{ i*25 }}%"><span>{{ '{:,.0f}'.format(latest.sent*i/4) if latest.sent>=4 or i in (0,4) else '' }}</span></div>
+      {% endfor %}
+      {% for bar in latest.bars %}
+      <div class="lm-col" style="--height:{{ bar.height }}%">
+        {% if not loop.first %}
+          {% set prev=latest.bars[loop.index0-1] %}
+          {% if bar.value is not none and prev.value is not none %}
+          <div class="lm-slope" style="clip-path:polygon(0 {{ 100-prev.height }}%,100% {{ 100-bar.height }}%,100% 100%,0 100%)"></div>
+          {% endif %}
+          <span class="lm-rate" style="bottom:{{ [12,(prev.height+bar.height)*0.33]|max }}%">{{ bar.ratio }}</span>
+        {% endif %}
+        <div class="lm-bar {{ 'lm-none' if bar.value is none }}"></div>
+        <b class="{{ 'lm-out' if bar.height<18 }}">{{ '{:,}'.format(bar.value) if bar.value is not none else '—' }}</b>
+        <span class="lm-label">{{ bar.label }}</span>
+      </div>
+      {% endfor %}
+    </div>
+    <small>* Estimated from sends minus recorded bounces. Percentages compare adjacent totals.
+      {% if latest.tracked_opens != latest.sent or latest.tracked_clicks != latest.sent %}
+      Open tracking on {{ latest.tracked_opens }} of {{ latest.sent }} sends · Click tracking on {{ latest.tracked_clicks }} of {{ latest.sent }}. — means unavailable.
+      {% endif %}
+    </small>
+  </div>
+  {% endif %}
+</section>
+

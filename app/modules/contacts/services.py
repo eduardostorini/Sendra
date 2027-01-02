@@ -55,6 +55,9 @@ def contact_base(args, include_deleted=False, segment=None):
     if tab == "favorites": q = q.filter(Contact.favorite.is_(True))
     if tab == "unsubscribed": q = q.filter(Contact.subscription_status == "Unsubscribed")
     if tab == "recent": q = q.filter(Contact.created_at >= datetime.now(timezone.utc) - timedelta(days=30))
+    if args.get("tag"):
+        from .engagement import filter_tag
+        q = filter_tag(q, args["tag"])
     term = args.get("q", "").strip()
     if term:
         like = f"%{term}%"
@@ -65,7 +68,10 @@ def contact_base(args, include_deleted=False, segment=None):
 def contact_page(args, segment=None):
     size = max(1, min(args.get("per_page", 25, type=int), 500))
     page = max(args.get("page", 1, type=int), 1)
-    return contact_query(args, segment=segment).options(with_expression(Contact.point_total, score_column())).paginate(page=page, per_page=size, error_out=False)
+    from .engagement import attach_tags
+    result = contact_query(args, segment=segment).options(with_expression(Contact.point_total, score_column())).paginate(page=page, per_page=size, error_out=False)
+    attach_tags(result.items)
+    return result
 
 
 def contact_query(args, include_deleted=False, segment=None):

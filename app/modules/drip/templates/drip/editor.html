@@ -98,6 +98,20 @@
         </div>
         {% endfor %}
         <div class="dr-reply">
+          <label><input type="checkbox" role="switch" x-model="item.one_per_company" @change="dirty=true; $nextTick(() => countAudience())">One contact per company</label>
+          <small>Keep one person per company across all selected lists. Existing recipients take priority, then the oldest eligible contact. Contacts without a known company stay eligible.</small>
+          <small x-show="item.one_per_company && item.status === 'Paused'">Resuming skips other queued contacts from the same company for the rest of this sequence.</small>
+        </div>
+        <div class="dr-reply" role="group" aria-label="Email tracking">
+          <label><input type="checkbox" role="switch" x-model="item.track_opens" @change="dirty=true">Track opens</label>
+          <small>Use an invisible image to record opens. Image blocking and privacy settings can affect counts.</small>
+          <label style="margin-top:6px"><input type="checkbox" role="switch" x-model="item.track_clicks" @change="dirty=true">Track clicks</label>
+          <small>Route message and signature links through Sendra to count clicks. Turn off to keep direct links.</small>
+          <small x-show="(item.track_opens || item.track_clicks) && !account.tracking_available">Tracking is unavailable without a public tracking URL.</small>
+        </div>
+        <div class="dr-reply">
+          <label><input type="checkbox" role="switch" x-model="item.stop_conversion" @change="dirty=true">Stop on conversion</label>
+          <small>Skip future messages once the contact reaches the Customer lifecycle stage.</small>
           <label><input id="stop-on-reply" type="checkbox" role="switch" x-model="item.stop_on_reply" @change="dirty=true">Stop on reply</label>
           <small x-show="item.stop_on_reply && account.imap">Stop future emails in this sequence for each contact who replies. Other contacts continue as scheduled.</small>
           <small x-show="item.stop_on_reply && !account.imap">Reply detection is unavailable. Configure IMAP in <a href="{{ settings_url('email-accounts') }}">Email accounts</a> to stop follow-ups.</small>
@@ -144,10 +158,17 @@
       <div x-show="!preview">
         <fieldset :disabled="!canEditContent || busy">
           <label>Sequence day<input type="number" x-model.number="activeStep.day" :readonly="!editable || current===0" min="1" max="3650" required></label>
+          <label>UTM Tracking
+            <select :value="activeStep.utm_mode || 'default'" @change="activeStep.utm_mode=$event.target.value">
+              <option value="default">Use workspace default</option><option value="on">Enabled</option><option value="off">Disabled</option>
+            </select>
+          </label>
           <label>Subject<input x-ref="subject" @focus="target='subject'" x-model="activeStep.subject" maxlength="255" :required="current===0" :placeholder="current ? 'Leave blank to reply to the previous email' : 'Welcome, {first_name|friend}'"></label>
           <p x-show="current > 0">Leave the subject blank to reply to the previous email. Enter a subject to start a new conversation.</p>
           <strong id="msg-label">Message</strong>
           <div class="dr-rich">
+            <div class="dr-actions" x-show="canEditContent">
+            </div>
             <div class="dr-tools" role="group" aria-label="Message formatting" x-show="canEditContent">
               {% for cmd, icon, title in [
                 ('undo','undo-2','Undo'),('redo','redo-2','Redo'),
@@ -212,4 +233,4 @@
   </dialog>
 </div>
 {% endblock %}
-{% block scripts %}<script src="{{ url_for('static',filename='js/drip.js',v='calendars-1') }}"></script>{% endblock %}
+{% block scripts %}<script src="{{ url_for('static',filename='js/drip.js',v='drip-ai-2') }}"></script>{% endblock %}

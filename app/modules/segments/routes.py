@@ -60,6 +60,24 @@ def directory(query):
             for segment, (emails, subscriptions) in segments.items()]
 
 
+def static_overlap(segment_ids):
+    if not segment_ids:
+        return {}
+    # Search narrows displayed rows only. Compare against all manual lists here.
+    key = workspace_key()
+    shared = (select(Membership.contact_id)
+              .join(Segment, Segment.id == Membership.segment_id)
+              .where(Segment.workspace_id == key, Segment.revision == 0)
+              .group_by(Membership.contact_id).having(func.count() > 1)
+              .correlate(None))
+    totals = (select(Membership.segment_id, func.count())
+              .join(Contact, Contact.id == Membership.contact_id)
+              .where(Membership.segment_id.in_(segment_ids), Contact.workspace_id == key,
+                     Contact.deleted_at.is_(None), Membership.contact_id.in_(shared))
+              .group_by(Membership.segment_id))
+    return dict(db.session.execute(totals).all())
+
+
 @segments_bp.get("")
 def index():
     query = lists()
@@ -72,7 +90,9 @@ def index():
     elif tab == "dynamic":
         query = query.filter(Segment.revision > 0)
     rows = directory(query)
-    return render_template("segments/list.html", active="segments", rows=rows, tab=tab, term=term,
+    manual_ids = [s.id for s, *_ in rows if s.revision == 0]
+    return render_template("segments/list.html", active="segments", rows=rows,
+                           show_overlap=bool(manual_ids), overlap=static_overlap(manual_ids), tab=tab, term=term,
                            email_statuses=(*EMAIL_STATUSES, "Other"),
                            subscription_statuses=(*SUBSCRIPTION_STATUSES, "Other"),
                            busy=any(s.status in ("Queued", "Building") for s, _, _, _ in rows))
@@ -193,6 +213,94 @@ def membership(segment_id):
         return redirect(target)
     db.session.commit()
     return redirect(url_for("segments.detail", segment_id=segment_id))
+
+
+
+@segments_bp.post("/merge")
+def merge():
+    import json
+    from flask import Response, stream_with_context
+
+    if request.accept_mimetypes.best == "application/x-ndjson":
+        def stream():
+            for event in merge_steps():
+                yield json.dumps(event) + "\n"
+
+        return Response(stream_with_context(stream()), mimetype="application/x-ndjson",
+                        headers={"Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no"})
+    for event in merge_steps():
+        if event.get("error") or event["progress"] == 100:
+            flash(event["message"], "error" if event.get("error") else "success")
+    return redirect(url_for("segments.index"))
+
+
+def merge_steps():
+    from uuid import uuid4
+    from ..automations.routes import Automation
+    from ..drip.models import Sequence
+    from ..emails.models import CampaignDelivery
+    from ..forms.models import PublishedForm
+
+    name = request.form.get("name", "").strip()
+    raw = request.form.getlist("segment_id")
+    ids = {int(v) for v in raw if v.isascii() and v.isdigit() and len(v) <= 10 and int(v) <= 2147483647}
+    keys = {str(i) for i in ids}
+    yield dict(progress=0, message="Checking selected lists...")
+    try:
+        if len(ids) < 2 or len(ids) != len(raw) or not name or len(name) > 120:
+            raise ValueError("Select at least two different manual lists and enter a name up to 120 characters.")
+        sources = lists().filter(Segment.id.in_(ids)).order_by(Segment.id).with_for_update().all()
+        if len(sources) != len(ids) or any(s.dynamic or s.revision or s.status != "Ready" for s in sources):
+            raise ValueError("Only ready manual lists from this workspace can be merged.")
+        if lists().filter(~Segment.id.in_(ids), func.lower(Segment.name) == name.lower()).first():
+            raise ValueError("Another segment already uses this name.")
+        for item in lists().filter(Segment.revision > 0):
+            if any(r["field"] == "segment" and str(r["value"]) in keys for r in item.rules):
+                raise ValueError(f"Remove the list reference from dynamic segment [{item.name}] first.")
+        if CampaignDelivery.query.filter(CampaignDelivery.segment_id.in_(ids),
+                                         CampaignDelivery.status.in_(["Queued", "Sending"])).first():
+            raise ValueError("A campaign is using these lists. Wait until sending finishes.")
+        for seq in Sequence.query:
+            if keys.intersection(map(str, [seq.list_id, *seq.list_ids, *seq.exclude_ids])):
+                raise ValueError("A drip sequence uses one of these lists. Update its audience first.")
+        for form in PublishedForm.query.filter_by(workspace_id=workspace_key()):
+            if str(form.definition.get("emailListId")) in keys:
+                raise ValueError("Change the destination list in the linked form first.")
+        for flow in Automation.query.filter_by(workspace_id=workspace_key()):
+            for node in flow.graph.get("nodes", []):
+                if (node.get("kind") in ("list", "join", "leave", "member")
+                        and node.get("values") and str(node["values"][0]) in keys):
+                    raise ValueError(f"Update the list in automation [{flow.name}] first.")
+
+        yield dict(progress=10, message="Creating the new list...")
+        target = Segment(name=str(uuid4()), workspace_id=workspace_key())
+        db.session.add(target)
+        db.session.flush()
+        yield dict(progress=20, message="Combining contacts and removing duplicates...")
+        members = select(db.literal(target.id), Membership.contact_id, func.min(Membership.added_at)).where(
+            Membership.segment_id.in_(ids)).group_by(Membership.contact_id)
+        result = db.session.execute(db.insert(Membership.__table__).from_select(
+            ["segment_id", "contact_id", "added_at"], members))
+        count = result.rowcount
+        summary = f"{count:,} unique contacts" if count >= 0 else "Contacts combined"
+        for index, source in enumerate(sources):
+            yield dict(progress=65 + 30 * index // len(sources),
+                       message=f"{summary} - Replacing list {index + 1} of {len(sources)}...")
+            Membership.query.filter_by(segment_id=source.id).delete(synchronize_session=False)
+            db.session.delete(source)
+        db.session.flush()
+        target.name = name
+        yield dict(progress=95, message="Saving the merged list...")
+        db.session.commit()
+    except (ValueError, IntegrityError) as exc:
+        db.session.rollback()
+        message = str(exc) if isinstance(exc, ValueError) else "Could not merge lists. Check the name and retry."
+        yield dict(error=True, message=message)
+        return
+    except BaseException:
+        db.session.rollback()
+        raise
+    yield dict(progress=100, message=f"{len(ids)} lists merged into {name}. {summary}.")
 
 
 @segments_bp.post("/<int:segment_id>/delete")

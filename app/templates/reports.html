@@ -3,9 +3,10 @@
 {% block content %}
 <link rel="stylesheet" href="{{ url_for('static',filename='css/reports.css') }}">
 <div class="reports">
+  {% include "partials/report_nav.html" %}
   <header class="rp-top">
-    <div><h1>Reports</h1><p>Email performance · {{ first.strftime('%b %d, %Y') }} – {{ today.strftime('%b %d, %Y') }} · {{ zone }}</p></div>
-    <form method="get">
+    <div><h1>{{ catalog[view] }}</h1><p>{{ first.strftime('%b %d, %Y') }} – {{ today.strftime('%b %d, %Y') }} · {{ zone }}</p></div>
+    <form method="get"><input type="hidden" name="view" value="{{ view }}">
       <select name="domain" aria-label="Sending domain" onchange="this.form.submit()">
         <option value="">All sending domains</option>
         {% for name in domains %}<option value="{{ name }}" {% if name==domain %}selected{% endif %}>{{ name }}</option>{% endfor %}
@@ -55,13 +56,13 @@
     </section>
   </div>
   <section>
-    <header><h2>Campaign performance</h2><a href="/s/campaigns">View campaigns →</a></header>
+    <header><h2>Campaign performance · {{ rows|length }}</h2><a href="/s/campaigns">View campaigns →</a></header>
     {% if rows %}
     <div class="rp-scroll"><table>
       <thead><tr><th>Campaign name</th><th>Attempts</th><th>Sent</th><th>Open rate</th><th>Click rate</th><th>Reply rate</th><th>Failed</th><th>Complaints</th></tr></thead>
       <tbody>
       {% for name,row in rows %}
-        <tr><td>{{ name }}</td><td>{{ num(row.attempts) }}</td><td>{{ num(row.sent) }}</td>
+        <tr><td>{{ name }}</td><td>{{ num(row.attempts) }}</td><td>{% if totals.sent %}<span class="rp-meter"><span style="width:{{ 100*row.sent/totals.sent }}%"></span></span>{% endif %}{{ num(row.sent) }}</td>
           {% for key in ('opened','clicked','replied') %}
             <td title="{{ row[key] }} of {{ row[key+'_tracked'] }} tracked">{{ rate(row[key],row[key+'_tracked']) }}</td>
           {% endfor %}
@@ -70,8 +71,8 @@
       {% endfor %}
       </tbody>
     </table></div>
-    <p>Campaigns and drip sequences with the same recorded name are grouped together. Rates use only tracked sends. A dash means tracking data is unavailable.</p>
-    {% else %}<p class="rp-empty">No campaign activity for these filters. <a href="{{ url_for('reports') }}">Reset filters</a></p>{% endif %}
+    <p>{% if view == "overview" %}Campaigns and drip sequences{% else %}Campaigns{% endif %} with the same recorded name are grouped together. Rates use only tracked sends. A dash means tracking data is unavailable.</p>
+    {% else %}<p class="rp-empty">No campaign activity for these filters. <a href="{{ url_for('reports',view=view) }}">Reset filters</a></p>{% endif %}
   </section>
 </div>
 {% endblock %}

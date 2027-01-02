@@ -5,7 +5,7 @@ import time
 from urllib.parse import urlsplit
 
 import dns.resolver
-from flask import Blueprint, current_app, flash, redirect, render_template, request
+from flask import Blueprint, current_app, flash, redirect, render_template, request, session
 from sqlalchemy import select
 
 from app.extensions import db, workspace_key
@@ -86,9 +86,14 @@ def register(domain):
 
 @tracking.get("")
 def index():
+    key = workspace_key()
+    domains = TrackingDomain.query.filter_by(workspace_id=key).order_by(TrackingDomain.domain).all()
+    latest = max(domains, key=lambda row: row.id, default=None)
+    selected = session.get("tracking_form", {})
+    saved = next((row for row in domains if selected.get("workspace") == key
+                  and row.id == selected.get("id")), latest)
     return render_template("tracking.html", title="Tracking", active="settings", target=target(),
-                           accounts=SendingAccount.query.order_by(SendingAccount.address).all(),
-                           domains=TrackingDomain.query.order_by(TrackingDomain.domain).all(),
+                           domains=domains, saved_domain=saved.domain if saved else "",
                            active_domain=active_domain)
 
 
@@ -115,6 +120,9 @@ def configure(key):
         flash("O domínio já foi cadastrado. Verifique novamente.", "error")
         return redirect("/s/tracking", 303)
     if domain:
+        if key is None and not request.form.get("recheck"):
+            row = TrackingDomain.query.filter_by(workspace_id=workspace_key(), domain=domain).one()
+            session["tracking_form"] = {"workspace": workspace_key(), "id": row.id}
         publish(domain, inspect_domain(domain))
     return redirect("/s/tracking", 303)
 

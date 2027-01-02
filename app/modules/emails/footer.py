@@ -36,7 +36,7 @@ class PlainSignature(HTMLParser):
         self.parts.append(data)
 
 
-def footer(message, account, values, contact=None, job=None):
+def footer(message, account, values, contact=None, job=None, *, utm=None):
     options = getattr(account, "mail_settings", None) or {}
     if not options:
         return "", ""
@@ -44,7 +44,8 @@ def footer(message, account, values, contact=None, job=None):
         message["Reply-To"] = options["reply_to"]
     base = tracking_base(account)
     safe_values = {key: escape(str(value), quote=True) if value is not None else "" for key,value in values.items()}
-    signature = signature_html(personalize(options.get("signature", ""), safe_values))
+    from app.utm import tag_html
+    signature = tag_html(signature_html(personalize(options.get("signature", ""), safe_values)), utm)
     if base and job is not None:
         def link(match):
             return 'href="' + escape(track_link(unescape(match[1]), job, base)) + '"'
@@ -71,13 +72,16 @@ def footer(message, account, values, contact=None, job=None):
     return text, Markup(signature)
 
 
-def decorate(message, account, contact, values=None, job=None, *, rich_body=None):
+def decorate(message, account, contact, values=None, job=None, *, rich_body=None, utm=None):
     if not rich_body and not getattr(account, "mail_settings", None) and job is None:
         return
     base = tracking_base(account)
-    text, html = footer(message, account, values or SAMPLE, contact, job)
+    open_job = job if getattr(job, "track_opens", True) is not False else None
+    if getattr(job, "track_clicks", True) is False:
+        job = None
+    text, html = footer(message, account, values or SAMPLE, contact, job, utm=utm)
     body = message.get_content().rstrip("\n")
-    if not rich_body and not html and not (base and job):
+    if not rich_body and not html and not (base and (job or open_job)):
         return
     if rich_body:
         content = re.sub(r'href="(https?://[^"]+)"',
@@ -90,5 +94,5 @@ def decorate(message, account, contact, values=None, job=None, *, rich_body=None
             for index, part in enumerate(chunks)
         ).replace("\n", "<br>")
     message.set_content((body + "\n\n" + text).strip())
-    pixel = f'<img src="{base}/campaign-events/{job.token}/open.gif" width="1" height="1" alt="">' if base and job else ""
+    pixel = f'<img src="{base}/campaign-events/{open_job.token}/open.gif" width="1" height="1" alt="">' if base and open_job else ""
     message.add_alternative('<html><body>'+content+'<br><br>'+str(html)+pixel+'</body></html>', subtype="html")

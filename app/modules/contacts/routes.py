@@ -241,7 +241,7 @@ def add_note(contact_id):
 def start_email_validation(contact_id):
     contact = db.get_or_404(Contact, contact_id, with_for_update=True)
     target = url_for("contacts.detail", contact_id=contact_id)
-    if not contact.email or contact.deleted_at or pending(last_check(contact_id)):
+    if contact.email_status in ('Valid', 'Bounced') or not contact.email or contact.deleted_at or pending(last_check(contact_id)):
         return redirect(target)
     event = ContactActivity(contact_id=contact_id, type="email_validation", source="Sendra Worker",
                             description="Email validation requested", metadata_json={"state": "Checking"})

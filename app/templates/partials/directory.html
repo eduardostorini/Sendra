@@ -59,7 +59,7 @@
       </button>
       <select name="sort" aria-label="Sort by">
         {% for key,label in columns %}
-          <option value="{{ key }}" {{ 'selected' if current == key }}>{{ label }}</option>
+          {% if key != 'tag' %}<option value="{{ key }}" {{ 'selected' if current == key }}>{{ label }}</option>{% endif %}
         {% endfor %}
       </select>
       <select name="direction" aria-label="Sort direction">
@@ -82,7 +82,14 @@
       {% endif %}
       {% for key,label in columns %}
         <label>{{ label }}
-          {% if key=='role_based_email' %}
+          {% if key=='tag' %}
+          <select name="tag" aria-label="Tag">
+            <option value="">Any</option>
+            {% for tag in ['Contacted','Campaign completed','Drip Campaign Completed','In Campaign','No Tags','Replied','Bounce','Auto-Replied'] %}
+              <option value="{{ tag }}" {{ 'selected' if args.get('tag')==tag }}>{{ tag }}</option>
+            {% endfor %}
+          </select>
+          {% elif key=='role_based_email' %}
           <select name="{{ key }}" aria-label="Role-Based Emails">
             <option value="">Any</option>
             <option value="Yes" {{ 'selected' if args.get(key)=='Yes' }}>Yes</option>

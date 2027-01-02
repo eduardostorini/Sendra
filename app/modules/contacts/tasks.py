@@ -17,6 +17,11 @@ def validate_contact_email(self, contact_id, event_id):
     contact = db.session.get(Contact, contact_id)
     if not contact or contact.deleted_at or not pending(event) or event.contact_id != contact_id:
         return
+    if contact.email_status in ('Valid', 'Bounced'):
+        event.metadata_json = {'state': contact.email_status}
+        event.description = 'Existing email validation reused'
+        db.session.commit()
+        return
     email = contact.email
     # Do not keep a database connection open during DNS lookups.
     db.session.remove()
@@ -44,6 +49,11 @@ def _claim_check(event_id):
             return
         if last_check(contact_id) != event or event.metadata_json.get("email") != contact.email:
             event.metadata_json = {"state": "Superseded"}
+            db.session.commit()
+            return
+        if contact.email_status in ('Valid', 'Bounced'):
+            event.metadata_json = {'state': contact.email_status}
+            event.description = 'Existing email validation reused'
             db.session.commit()
             return
         job = (contact_id, event_id, contact.email)

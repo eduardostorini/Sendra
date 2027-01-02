@@ -10,6 +10,7 @@
     </div>
     <a class="btn primary" href="{{ url_for('.editor') }}"><i data-lucide="plus"></i>Create {{ item }}</a>
   </header>
+  {% if active == 'campaigns' %}{% include 'emails/latest.html' %}{% endif %}
   {% if active == 'campaigns' %}<details class="campaign-templates"><summary>Start with a template</summary>
   {% else %}<div class="mail-heading"><h2>Start with a template</h2><a href="{{ url_for('.editor') }}">Start from scratch →</a></div>{% endif %}
   <section class="mail-gallery">

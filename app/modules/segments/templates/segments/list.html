@@ -38,25 +38,60 @@
       <a href="?tab={{ key }}&q={{ term|urlencode }}" class="{{ 'active' if key==tab }}">{{ label }}</a>
     {% endfor %}
   </nav>
-  <form class="toolbar">
+  <form class="toolbar" id="segment-search">
     <input type="hidden" name="tab" value="{{ tab }}">
     <label class="search-input"><i data-lucide="search"></i><input type="search" name="q" value="{{ term }}" placeholder="Search segments…" aria-label="Search segments"></label>
     <button class="btn compact">Search</button>
-    {% if term %}<a class="btn compact" href="?tab={{ tab }}">Clear</a>{% endif %}
+    <a class="btn compact" id="clear-segment-search" href="?tab={{ tab }}" {% if not term %}style="display:none"{% endif %}>Clear</a>
+    {% if tab != "dynamic" %}
+    <button class="btn primary" type="button" id="merge-open" disabled style="margin-left:auto">Merge lists (0)</button>
+    {% endif %}
   </form>
+  {% if tab != "dynamic" %}
+  <form id="merge-lists" method="post" action="{{ url_for('segments.merge') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <dialog id="merge-dialog" style="border:0;border-radius:16px;padding:24px;width:min(440px,90vw);color:inherit;background:var(--surface,Canvas);box-shadow:0 12px 60px #0003">
+      <h2>Merge manual lists</h2>
+      <div id="merge-status" hidden style="margin:16px 0">
+        <progress max="100" value="0" aria-label="Merge progress" style="display:block;width:100%;height:16px;accent-color:#6554e8"></progress>
+        <p role="status" style="overflow-wrap:anywhere"></p>
+      </div>
+      <div id="merge-fields">
+      <p>These lists will be replaced by one list. Each contact will appear once.</p>
+      <ul style="max-height:25vh;overflow:auto;overflow-wrap:anywhere"></ul>
+      <label>New list name<input name="name" required maxlength="120" autofocus pattern=".*\S.*" style="display:block;width:100%;padding:10px;margin:8px 0 20px;border:1px solid #94a3b880;border-radius:8px"></label>
+      <div style="display:flex;justify-content:flex-end;gap:8px">
+        <button type="button" class="btn" onclick="this.closest('dialog').close()">Cancel</button>
+        <button class="btn primary" type="submit">Confirm merge</button>
+      </div>
+      </div>
+    </dialog>
+  </form>
+  {% endif %}
+  <div id="segment-results">
   {% if rows %}
   <div class="table-scroll">
     <table>
-      <thead><tr><th>Segment</th><th>Type</th><th>Contacts</th><th>Email status</th><th>Subscription</th><th>Status</th><th>Last built</th><th></th></tr></thead>
+      <thead><tr>{% if show_overlap %}<th aria-label="Select manual lists"></th>{% endif %}<th>Segment</th><th>Type</th><th>Contacts</th>
+      {% if show_overlap %}<th scope="col" title="Contatos que também estão em pelo menos uma outra lista estática deste workspace">Em Outras Listas</th>{% endif %}
+      <th>Email status</th><th>Subscription</th><th>Status</th><th>Last built</th><th></th></tr></thead>
       <tbody>
       {% for item,count,distribution,subscriptions in rows %}
         <tr>
+          {% if show_overlap %}
+          <td>{% if not item.dynamic and item.revision == 0 and item.status == 'Ready' %}
+            <input type="checkbox" form="merge-lists" name="segment_id" value="{{ item.id }}" aria-label="Select {{ item.name }}" style="width:16px;height:16px;cursor:pointer">
+          {% endif %}</td>
+          {% endif %}
           <td><a class="contact-cell" href="{{ url_for('segments.detail',segment_id=item.id) }}">
             <span class="metric-icon {{ 'purple' if item.dynamic else 'orange' }}"><i data-lucide="{{ 'list-filter' if item.dynamic else 'list' }}"></i></span>
             <span><b>{{ item.name }}</b><small>{{ item.description|truncate(65) or ('%d filters'|format(item.rules|length) if item.dynamic else 'Manual list') }}</small></span>
           </a></td>
           <td>{{ 'Dynamic' if item.dynamic else 'Manual' }}</td>
           <td><a class="status status-lead" href="{{ url_for('segments.detail',segment_id=item.id) }}">{{ '{:,}'.format(count) }}</a></td>
+          {% if show_overlap %}
+          <td>{% if item.revision == 0 %}{{ '{:,}'.format(overlap.get(item.id, 0)) }}{% else %}&mdash;{% endif %}</td>
+          {% endif %}
           {{ breakdown(item.name, count, distribution, email_statuses, 'Email status', 'Valid') }}
           {{ breakdown(item.name, count, subscriptions, subscription_statuses, 'Subscription', 'Subscribed') }}
           <td><span class="status status-{{ item.status|lower }}">{{ item.status }}</span></td>
@@ -86,5 +121,169 @@
       {% endif %}
     </div>
   {% endif %}
+  </div>
+  <div class="empty-state" id="segment-empty" role="status" style="display:none">No matching segments</div>
 </section>
+<script>
+(() => {
+  const form = document.getElementById('segment-search');
+  const input = form.elements.q;
+  const clear = document.getElementById('clear-segment-search');
+  clear.addEventListener('click', event => {
+    if (!complete) return;
+    event.preventDefault();
+    input.value = '';
+    filter();
+    input.focus();
+  });
+  const results = document.getElementById('segment-results');
+  const empty = document.getElementById('segment-empty');
+  const tabs = form.closest('section').querySelectorAll('.tabs a');
+  const normalize = value => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  let complete = !input.defaultValue;
+  const openMerge = document.getElementById('merge-open');
+  const dialog = document.getElementById('merge-dialog');
+  if (openMerge) {
+    const mergeForm = document.getElementById('merge-lists');
+    const fields = document.getElementById('merge-fields');
+    const status = document.getElementById('merge-status');
+    const bar = status.querySelector('progress');
+    const message = status.querySelector('p');
+    let busy = false;
+    dialog.addEventListener('cancel', event => {
+      if (busy) event.preventDefault();
+    });
+    mergeForm.addEventListener('submit', async event => {
+      if (!window.TextDecoderStream) return;
+      event.preventDefault();
+      if (busy) return;
+      busy = true;
+      fields.hidden = true;
+      status.hidden = false;
+      bar.hidden = false;
+      bar.style.display = 'block';
+      bar.removeAttribute('value');
+      message.textContent = 'Starting merge...';
+      try {
+        const response = await fetch(mergeForm.action, {
+          method: 'POST', body: new FormData(mergeForm),
+          headers: {Accept: 'application/x-ndjson'}
+        });
+        if (!response.ok || !response.headers.get('content-type')?.includes('application/x-ndjson')) throw Error();
+        const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+        let buffer = '';
+        while (true) {
+          const {value, done} = await reader.read();
+          if (done) throw Error();
+          const lines = (buffer + value).split('\n');
+          buffer = lines.pop();
+          for (const line of lines) {
+            if (!line.trim()) continue;
+            const step = JSON.parse(line);
+            if (step.error) {
+              message.textContent = step.message;
+              fields.hidden = false;
+              bar.style.display = 'none';
+              busy = false;
+              return;
+            }
+            bar.value = step.progress;
+            message.textContent = step.progress + '% - ' + step.message;
+            if (step.progress === 100) {
+              setTimeout(() => location.assign(mergeForm.action.replace(/\/merge$/, '')), 1100);
+              return;
+            }
+          }
+        }
+      } catch {
+        busy = false;
+        bar.style.display = 'none';
+        message.textContent = 'Connection interrupted. Check the lists before retrying. ';
+        const reload = document.createElement('a');
+        reload.href = location.href;
+        reload.textContent = 'Refresh';
+        message.append(reload);
+      }
+    });
+    const selected = () => [...results.querySelectorAll('input[name=segment_id]:checked')];
+    function updateSelection() {
+      const count = selected().length;
+      openMerge.disabled = !complete || count < 2;
+      openMerge.textContent = 'Merge lists (' + count + ')';
+    }
+    results.addEventListener('change', updateSelection);
+    openMerge.addEventListener('click', () => {
+      status.hidden = true;
+      fields.hidden = false;
+      const names = selected().map(box => {
+        const li = document.createElement('li');
+        li.textContent = box.closest('tr').querySelector('.contact-cell b').textContent;
+        return li;
+      });
+      dialog.querySelector('ul').replaceChildren(...names);
+      dialog.showModal();
+    });
+    window.addEventListener('pageshow', updateSelection);
+    updateSelection();
+  }
+  let rows;
+  function indexRows() {
+    rows = Array.from(results.querySelectorAll('tbody tr'), row =>
+      [row, normalize(row.querySelector('.contact-cell b').textContent)]);
+  }
+  function filter() {
+    const term = normalize(input.value);
+    clear.style.display = input.value ? '' : 'none';
+    let count = 0;
+    for (const [row, name] of rows) {
+      const match = name.includes(term);
+      row.style.display = match ? '' : 'none';
+      if (match) count++;
+    }
+    const missing = !count && (rows.length || term);
+    results.style.display = missing ? 'none' : '';
+    empty.style.display = missing ? '' : 'none';
+    for (const link of tabs) {
+      const url = new URL(link.href);
+      url.searchParams.set('q', input.value);
+      link.href = url;
+    }
+    const url = new URL(location.href);
+    if (input.value) url.searchParams.set('q', input.value);
+    else url.searchParams.delete('q');
+    history.replaceState(history.state, '', url);
+  }
+  indexRows();
+  input.addEventListener('input', filter);
+  form.addEventListener('submit', event => {
+    if (complete) {
+      event.preventDefault();
+      filter();
+    }
+  });
+  // Direct links with q contain only server matches. Load the full tab once.
+  if (!complete) {
+    const url = new URL(location.href);
+    url.searchParams.delete('q');
+    fetch(url).then(response => response.text()).then(html => {
+      const full = new DOMParser().parseFromString(html, 'text/html').getElementById('segment-results');
+      if (!full) throw new Error();
+      const checked = new Set([...results.querySelectorAll(':checked')].map(box => box.value));
+      results.replaceChildren(...full.childNodes);
+      results.querySelectorAll('input[name=segment_id]').forEach(box => box.checked = checked.has(box.value));
+      indexRows();
+      complete = true;
+      results.dispatchEvent(new Event('change'));
+      filter();
+      window.lucide?.createIcons();
+    }).catch(() => {
+      if (!complete) {
+        input.removeEventListener('input', filter);
+        empty.textContent = 'Use Search to refresh results.';
+        empty.style.display = '';
+      }
+    });
+  }
+})();
+</script>
 {% endblock %}

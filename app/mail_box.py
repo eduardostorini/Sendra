@@ -15,7 +15,7 @@ from .modules.drip.inbox import inbox
 from .modules.drip.models import SendingAccount
 
 mail_box = Blueprint("mail_box", __name__, url_prefix="/s/mail-box")
-HEADERS = "(UID BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE MESSAGE-ID IN-REPLY-TO REFERENCES AUTO-SUBMITTED)])"
+HEADERS = "(UID BODY.PEEK[HEADER.FIELDS (FROM CONTENT-TYPE X-FAILED-RECIPIENTS SUBJECT DATE MESSAGE-ID IN-REPLY-TO REFERENCES AUTO-SUBMITTED)])"
 
 
 @mail_box.after_request
@@ -36,6 +36,9 @@ def fetch(conn, ids, fields):
 
 
 def sender(mail):
+    from .mail_bounces import candidate
+    if candidate(mail):
+        return
     if mail.get("Auto-Submitted", "no").lower() != "no":
         return
     if not (mail.get("In-Reply-To") or mail.get("References")):
@@ -99,6 +102,48 @@ def save_reply(item, deals):
     return redirect(request.full_path)
 
 
+def bounce_page(accounts, account, page, q, unread, selected):
+    from .mail_bounces import candidate, reports
+    rows, items, detail, more, error = [], [], None, False, None
+    try:
+        with inbox(account.mail_settings) as conn:
+            status, data = conn.uid("search", None, "UNSEEN" if unread else "ALL")
+            if status != "OK":
+                raise ValueError()
+            ids = data[0].split()[::-1]
+            more = len(ids) > page * 200
+            batch = ids[(page-1)*200:page*50]
+            validity = conn.response("UIDVALIDITY")[1][0]
+            if batch:
+                batch = [uid.encode() for uid, header in fetch(conn, b",".join(batch), HEADERS)
+                         if candidate(header)]
+            for start in range(0, len(batch), 10):
+                for uid, mail in fetch(conn, b",".join(batch[start:start+10]), "(UID BODY.PEEK[]<0.131072>)"):
+                    for row in reports(mail):
+                        identity = (account.id, validity, uid, row["address"], "bounce")
+                        row.update(key=hashlib.sha256(repr(identity).encode()).hexdigest(),
+                                   subject=str(mail.get("Subject") or "Delivery report"),
+                                   date=str(mail.get("Date", "")), uid=int(uid))
+                        rows.append(row)
+    except (OSError, imaplib.IMAP4.error, ValueError, KeyError, IndexError):
+        error = "Could not load delivery reports. Check the IMAP account and try again."
+    people = matching([(None, None, row["address"]) for row in rows])
+    for row in sorted(rows, key=lambda r: r["uid"], reverse=True):
+        contacts = people.get(row["address"])
+        if not contacts:
+            continue
+        names = " ".join(c.full_name for c in contacts.values())
+        if q.casefold() not in (" ".join([names, row["address"], row["subject"], row["kind"], row["code"], row["reason"]])).casefold():
+            continue
+        row["contacts"] = contacts
+        items.append(row)
+        if selected == row["key"]:
+            detail = row
+    return render_template("mail_box.html", active="mail-box", title="Mail Box", accounts=accounts,
+                           account=account, rows=items, detail=detail, page=page, more=more, error=error,
+                           deals=[], q=q, unread=int(unread), bounces=True)
+
+
 @mail_box.route("", methods=["GET", "POST"])
 def index():
     accounts = {a.id: a for a in SendingAccount.available() if (a.mail_settings or {}).get("imap_host")}
@@ -107,6 +152,10 @@ def index():
     q = request.args.get("q", "").strip()[:150]
     unread = request.args.get("unread", "1") != "0"
     selected = request.args.get("key")
+    if account and request.args.get("folder") == "bounces":
+        if request.method != "GET":
+            abort(405)
+        return bounce_page(accounts, account, page, q, unread, selected)
     items, detail, more, error = [], None, False, None
     deals = Deal.query.join(Deal.stage).join(Stage.pipeline).filter(Pipeline.workspace_id == workspace_key())
     if account:

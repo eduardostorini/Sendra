@@ -42,7 +42,7 @@ def inbox(settings):
         conn.logout()
 
 
-def read_replies(settings, since):
+def read_replies(settings, since, automatic=None):
     headers = "(BODY.PEEK[HEADER.FIELDS (FROM REFERENCES IN-REPLY-TO AUTO-SUBMITTED)])"
     with inbox(settings) as conn:
         status, result = conn.uid("search", None, "SINCE", since.strftime("%d-%b-%Y"))
@@ -57,12 +57,16 @@ def read_replies(settings, since):
                 if not isinstance(row, tuple) or not isinstance(row[1], bytes):
                     continue
                 mail = BytesHeaderParser(policy=policy.default).parsebytes(row[1])
-                if str(mail.get("Auto-Submitted", "no")).lower() != "no":
+                kind = str(mail.get("Auto-Submitted", "no")).split(";")[0].strip().lower()
+                if kind != "no" and (kind != "auto-replied" or automatic is None):
                     continue
                 address = parseaddr(str(mail.get("From", "")))[1].lower()
                 refs = str(mail.get("In-Reply-To", "")) + " " + str(mail.get("References", ""))
                 for message_id in re.findall(r"<[^<>\s]+>", refs):
-                    yield address, message_id
+                    if kind == "auto-replied":
+                        automatic.add((address, message_id))
+                    else:
+                        yield address, message_id
 
 
 def sync_replies():
@@ -90,12 +94,16 @@ def sync_replies():
                     if mid:
                         index[(job.address.lower(), mid)] = (job.sequence_id, job.contact_id)
             db.session.rollback()
-            replies = {index[pair] for pair in read_replies(settings, since) if pair in index}
+            automatic = set()
+            replies = {index[pair] for pair in read_replies(settings, since, automatic) if pair in index}
             current = SendingAccount.query.filter_by(id=mailbox_id).with_for_update().one()
             if current.mail_settings != settings:
                 db.session.rollback()
                 blocked.append(mailbox_id)
                 continue
+            from ..contacts.engagement import record_auto_reply
+            for cid in {index[pair][1] for pair in automatic if pair in index}:
+                record_auto_reply(cid)
             for sequence_id, contact_id in replies:
                 from app.saturation import feedback
                 sequence = db.session.get(Sequence, sequence_id, populate_existing=True)

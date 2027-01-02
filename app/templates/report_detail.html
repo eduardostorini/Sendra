@@ -1,0 +1,93 @@
+{% extends 'layouts/base.html' %}
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static',filename='css/reports.css') }}">
+<div class="reports">
+  {% include "partials/report_nav.html" %}
+  <header>
+    <div><h1>{{ title }}</h1><p>{{ note }}</p>
+    {% if dated %}<p>{{ first }} – {{ today }} · {{ zone }}</p>{% endif %}</div>
+    {% if headings %}
+    <form method="get">
+      <input type="hidden" name="view" value="{{ view }}">
+      {% if dated %}
+      <select name="days" aria-label="Date range" onchange="this.form.submit()">
+        {% for n in (7,30,90) %}<option value="{{ n }}" {% if n==days %}selected{% endif %}>Last {{ n }} days</option>{% endfor %}
+      </select>
+      {% endif %}
+      {% if sort>=0 %}<input type="hidden" name="sort" value="{{ sort }}"><input type="hidden" name="direction" value="{{ 'desc' if descending else 'asc' }}">{% endif %}
+      <button name="export" value="csv" class="btn"><i data-lucide="download"></i>Export CSV</button>
+    </form>
+    {% endif %}
+  </header>
+  {% set direction = 'desc' if descending else 'asc' %}
+  {% if cards %}
+  <div class="rp-stats rp-summary">
+    {% for label,value in cards %}
+    <article><b><i data-lucide="{{ ['layers','activity','chart-column','target'][loop.index0] }}"></i>{{ label }}</b>
+      <strong>{{ '{:,}'.format(value) if value is number else value }}</strong></article>
+    {% endfor %}
+  </div>
+  {% endif %}
+  {% if view == 'ecommerce' %}
+  <section>
+    <h2>Order summary</h2>
+    <p>Use one row per paid order. Start with the header below. Use a decimal point for amounts. Files stay on this device.</p>
+    <p><a download="orders.csv" href="data:text/csv;charset=utf-8,date%2Ccurrency%2Ctotal%0A">Download CSV template ↓</a></p>
+    <pre>date,currency,total
+2026-12-01,BRL,120.50</pre>
+    <input type="file" accept=".csv" aria-label="Orders CSV" id="orders">
+    <p role="status" id="order-status"></p>
+    <div class="rp-stats rp-summary" id="store-summary"></div>
+    <div class="rp-scroll"><table hidden id="order-table">
+      <thead><tr><th>Month</th><th>Currency</th><th>Orders</th><th>Revenue</th><th>Average order</th></tr></thead>
+      <tbody></tbody>
+    </table></div>
+    <script src="{{ url_for('static',filename='js/report_orders.js') }}" defer></script>
+  </section>
+  {% else %}
+  <section>
+    {% if view == 'contact-trends' %}
+    {% set peak = [1, rows|map(attribute=1)|max]|max %}
+    <header><h2>New contacts</h2><b>{{ rows|sum(attribute=1) }} added</b></header>
+    <div class="rp-plot">
+      {% for day,added,total in rows %}
+      <div class="rp-day" tabindex="0" aria-label="{{ day }} · {{ added }}" data-caption="{{ day }} · {{ added }}">
+        {% if added %}<span class="sent" style="height:{{ 100*added/peak }}%"></span>{% endif %}
+      </div>
+      {% endfor %}
+    </div>
+    <div class="rp-axis"><span>{{ first }}</span><span>{{ today }}</span></div>
+    {% endif %}
+    {% if rows %}
+    {% if paged %}<header><h2>{{ headings[metric] }} by {{ headings[0]|lower }}</h2><p>Select a column to sort all {{ size }} rows</p></header>{% endif %}
+    <div class="rp-scroll" tabindex="0"><table>
+      <thead><tr>{% for label in headings %}{% set index=loop.index0 %}
+        <th {% if paged and sort==index %}aria-sort="{{ 'descending' if descending else 'ascending' }}"{% endif %}>
+        {% if paged %}<a href="{{ url_for('reports',view=view,days=days,sort=index,direction='asc' if sort==index and descending else 'desc') }}">{{ label }} {{ ('↓' if descending else '↑') if sort==index else '↕' }}</a>
+        {% else %}{{ label }}{% endif %}</th>{% endfor %}</tr></thead>
+      <tbody>{% for row in rows %}
+        <tr>{% for value in row %}
+          <td>
+            {% if loop.index0 == metric and peak %}
+            <span class="rp-meter" aria-hidden="true"><span style="width:{{ 100*value/peak }}%"></span></span>
+            {% endif %}
+            {% if value is boolean %}<span class="rp-pill">{{ 'Enabled' if value else 'Disabled' }}</span>
+            {% elif headings[loop.index0] in ['Run status','Outcome'] %}<span class="rp-pill">{{ value }}</span>
+            {% elif headings[loop.index0] in ['Value','Won value'] %}{{ '{:,.2f}'.format(value) }}
+            {% elif value is number %}{{ '{:,}'.format(value) }}
+            {% else %}{{ value if value is not none else '—' }}{% endif %}
+          </td>
+        {% endfor %}</tr>
+      {% endfor %}</tbody>
+    </table></div>
+    <header>
+      <p>{{ (page-1)*limit+1 }}–{{ (page-1)*limit+rows|length }} of {{ size }}</p>
+      {% if page>1 %}<a href="{{ url_for('reports',view=view,days=days,sort=sort,direction=direction,page=page-1) }}">Previous</a>{% endif %}
+      {% if page*limit<size %}<a href="{{ url_for('reports',view=view,days=days,sort=sort,direction=direction,page=page+1) }}">Next</a>{% endif %}
+    </header>
+    {% else %}<p class="rp-empty">{{ {'automations':'Create a workflow to see its runs here.', 'locations':'Add contacts to see their locations.', 'revenue':'No won deals were created in this period.', 'site':'No page views recorded in this period.', 'whatsapp':'No chats were linked in this period.', 'deals':'No deals created in this period.'}.get(view,'No sends linked to contacts in this period.') }}
+    {% if dated and days < 90 %}<a href="{{ url_for('reports',view=view,days=90) }}">Show last 90 days</a>{% endif %}</p>{% endif %}
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

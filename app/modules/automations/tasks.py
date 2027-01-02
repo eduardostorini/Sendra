@@ -265,7 +265,8 @@ def advance(flow, run, contact, nodes, links, now):
                 if kind=="send" and telemetry.paused(flow.workspace_id):
                     run.due_at = now + timedelta(minutes=15)
                     return
-                raw = message_file(draft, contact, attrs, user_address=values[1] if kind == "notify" else None)
+                raw = message_file(draft, contact, attrs, user_address=values[1] if kind == "notify" else None,
+                                   automation=flow if kind == "send" else None)
                 # Persist before SMTP so a redelivery cannot resend an uncertain delivery.
                 run.status = "Sending"
                 if kind=="send":

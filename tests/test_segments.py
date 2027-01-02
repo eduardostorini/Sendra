@@ -519,3 +519,45 @@ def test_paste_role_emails_and_ignored_domains(client, monkeypatch):
     assert client.post(url+"/ignored-domains", data={"domains":"alice@example.org\nbob@example.org, Gmail.com"}).status_code == 303
     with client.application.app_context():
         assert ContactPreference.query.one().preferences[DOMAIN_KEY] == ["example.org","gmail.com"]
+
+def test_merge_manual_lists(client):
+    ids = [create(client, n) for n in ("East", "West", "North")]
+    with client.application.app_context():
+        people = [Contact(email=f"merge{i}@example.org") for i in range(3)]
+        db.session.add_all(people)
+        db.session.flush()
+        for n, key in enumerate(ids):
+            for person in people[:n+1]:
+                db.session.add(Membership(segment_id=key, contact_id=person.id))
+        db.session.commit()
+    for bad in ([ids[0]], [ids[0], ids[0]], [*ids, 99999]):
+        client.post("/s/segments/merge", data={"segment_id": bad, "name": "Merged"})
+    client.post("/s/segments/merge", data={"segment_id": ids[:2], "name": "North"})
+    with client.application.app_context():
+        assert Segment.query.count() == 3
+        assert Membership.query.count() == 6
+    response = client.post("/s/segments/merge", data={"segment_id": ids, "name": "Merged"}, follow_redirects=True)
+    assert response.status_code == 200
+    with client.application.app_context():
+        target = Segment.query.one()
+        assert target.name == "Merged" and not target.dynamic
+        assert Membership.query.filter_by(segment_id=target.id).count() == Contact.query.count() == 3
+
+def test_merge_progress(client):
+    ids = [create(client, n) for n in ("First", "Second", "Third")]
+    def submit():
+        return client.post("/s/segments/merge", data={"segment_id": ids, "name": "Result"},
+                           headers={"Accept": "application/x-ndjson"}, buffered=False)
+    import json
+    response = submit()
+    for line in response.response:
+        if json.loads(line)["progress"] == 95:
+            break
+    response.close()
+    with client.application.app_context():
+        assert {s.name for s in Segment.query} == {"First", "Second", "Third"}
+    steps = [json.loads(line) for line in submit().response]
+    assert [step["progress"] for step in steps] == [0, 10, 20, 65, 75, 85, 95, 100]
+    with client.application.app_context():
+        assert Segment.query.one().name == "Result"
+    assert json.loads(list(submit().response)[-1])["error"]

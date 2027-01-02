@@ -14,6 +14,7 @@ from ..drip.models import SendingAccount
 from ..segments.models import Membership, Segment, SegmentAttributes
 from .catalog import BLOCKS, TEMPLATES
 from .delivery import available_lists, deliver_list, send_list, send_test
+from .latest import latest_campaign
 from .metrics import campaign_metrics
 from .message import (FONTS, MAX_BYTES, MAX_FILES, SAMPLE, TOKENS, campaign_fields, clean_design, clean_headers,
                       clean_text, delivery_options, message_file, personalize, recipient_values, render_body)
@@ -60,6 +61,7 @@ def library():
                 for key, value in TEMPLATES.items() if key != "blank"}
     return render_template("emails/library.html", title=request.blueprint.title(), active=request.blueprint, templates=TEMPLATES,
                            previews=previews, page=page, term=term,
+                           latest=latest_campaign(drafts()) if request.blueprint == "campaigns" else None,
                            metrics=campaign_metrics(page.items) if request.blueprint == "campaigns" else {})
 
 
@@ -296,6 +298,9 @@ def populate(draft, data):
     draft.include_unsubscribed = data.get("include_unsubscribed") is True
     draft.headers = clean_headers(data.get("headers", []))
     draft.design = clean_design(data.get("design"))
+    mode = data.get("utm_mode", data["design"].get("utm_mode"))
+    if mode in ("on", "off"):
+        draft.design["utm_mode"] = mode
 
 
 def update_files(draft):

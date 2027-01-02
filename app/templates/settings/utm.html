@@ -1,0 +1,47 @@
+{% extends "layouts/base.html" %}
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static',filename='css/settings.css') }}">
+<style>
+.utm { min-width:0; font-size:14px; line-height:1.55 }
+.utm h1 { margin:0 0 10px; font-size:24px }
+.utm aside { margin:18px 0; background:#ffb90010; border:1px solid #eda714; border-radius:10px; padding:16px; font-size:13px }
+.utm aside b { display:flex; align-items:center; gap:8px; color:#c46a06; margin-bottom:6px }
+.utm aside svg { width:18px }
+.utm label { display:flex; gap:9px; align-items:center; font-weight:600 }
+.utm input { accent-color:var(--orange); width:16px; height:16px }
+.utm table { width:100%; border-collapse:collapse; font-size:13px }
+.utm th,.utm td { padding:14px 8px; text-align:left; border-bottom:1px solid var(--line) }
+.utm select { padding:10px; border-radius:8px; border:1px solid var(--line); color:inherit; background:var(--card); width:100%; min-width:136px }
+.utm small { display:block; font-weight:400; color:var(--muted) }
+.utm footer { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-top:18px }
+.utm-scroll { overflow:auto }
+.utm td:first-child { min-width:145px }
+</style>
+<div class="pref-layout">
+  {% include 'partials/settings_nav.html' %}
+  <section class="pref-content utm">
+    <h1>UTM Tracking</h1>
+    <form method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label><input type="checkbox" name="enabled" {{ 'checked' if config.enabled }}>Add UTM parameters by default</label>
+      <p>Apply checked parameters to campaign, automation and sequence links. Each email can override this default. Existing values for checked parameters are replaced.</p>
+      <aside><b><i data-lucide="triangle-alert"></i>Do not use personal data for tracking</b>
+        URLs can be stored in analytics and browser history. Keep names of people, addresses, email addresses, identifiers and sensitive information out of campaign names and subjects. Contact variables are removed before tagging.</aside>
+      <div class="utm-scroll"><table>
+        <thead><tr><th>UTM parameter</th>{% for channel in channels %}<th>{{ channel|title }} value</th>{% endfor %}</tr></thead>
+        <tbody>{% for field in fields %}
+          <tr><td><label><input type="checkbox" name="{{ field }}" {{ 'checked' if field in config.fields }}><span>{{ 'ID' if field=='content' else field|title }}<small>utm_{{ field }}</small></span></label></td>
+          {% for channel in channels %}
+            <td><select aria-label="{{ channel }} utm_{{ field }}" name="{{ channel }}_{{ field }}">
+              {% for key,label in [('email','email'),('channel',channel),('name',channel|title ~ ' Name'),('id',channel|title ~ ' ID'),('subject','Email Subject')] %}
+                <option value="{{ key }}" {{ 'selected' if config[channel][field]==key }}>{{ label }}</option>
+              {% endfor %}
+            </select></td>
+          {% endfor %}</tr>
+        {% endfor %}</tbody>
+      </table></div>
+      <footer><small>Changes apply to future sends in this workspace.</small><button class="btn primary">Save changes</button></footer>
+    </form>
+  </section>
+</div>
+{% endblock %}

@@ -1,0 +1,18 @@
+<table class="dr-table" aria-label="Email results for {{ item.name }}">
+  <thead><tr><th>Email / Subject</th><th>Day</th><th>Sent</th><th>Pending</th>
+    <th>Opened</th><th>Clicked</th><th>Stopped after reply</th><th>Failed</th><th>Skipped</th></tr></thead>
+  <tbody>
+  {% for step in item.steps %}
+    {% set row = rows[loop.index0] %}
+    <tr>
+      <td style="white-space:normal;max-width:340px;overflow-wrap:anywhere"><strong>{{ loop.index }}.</strong> {{ step.subject or 'Reply in previous thread' }}</td>
+      <td>{{ step.day }}</td><td>{{ row.sent }}</td><td>{{ row.pending }}</td>
+      {% for value, total in [(row.opened, row.open_total), (row.clicked, row.click_total)] %}
+      <td>{% if total %}{{ value }}/{{ total }} · {{ (100 * value / total)|round(1) }}%{% else %}—{% endif %}</td>
+      {% endfor %}
+      <td>{{ row.replies }}</td><td>{{ row.failed }}</td><td>{{ row.skipped }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+<p style="font-size:12px;margin:10px 0">Rates use tracked emails only. A dash means no tracking data. Reply stops are shown against the last email sent before the sequence stopped.</p>

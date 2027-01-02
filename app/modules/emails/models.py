@@ -43,6 +43,14 @@ GROUP_RESERVED = db.text("send_group_id IS NOT NULL AND status NOT IN ('Failed',
 from app.queue_data import QueueTiming
 
 
+class CampaignPace(db.Model):
+    __tablename__ = "campaign_paces"
+    batch = db.Column(db.String(36), primary_key=True)
+    campaign_id = db.Column(db.Integer, db.ForeignKey("email_drafts.id", ondelete="CASCADE"), nullable=False)
+    per_minute = db.Column(db.Integer, nullable=False)
+    next_at = db.Column(db.DateTime(timezone=True))
+
+
 class CampaignDelivery(QueueTiming, db.Model):
     __tablename__ = "campaign_deliveries"
     scheduled_at = db.Column(db.DateTime(timezone=True), default=QueueTiming.timestamp)

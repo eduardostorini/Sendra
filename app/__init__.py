@@ -72,6 +72,11 @@ def create_app(config_object=Config):
     app.register_blueprint(mapleads_bp)
     from .whatsapp import bp as whatsapp_bp
     app.register_blueprint(whatsapp_bp)
+    from .email_tracking import email_tracking, tracking_preview
+    app.add_url_rule("/s/email-tracking", view_func=email_tracking)
+    app.add_url_rule("/s/email-tracking/<contact_id>/<int:draft_id>/preview", view_func=tracking_preview)
+    from .utm import settings_page
+    app.add_url_rule("/s/settings/utm-tracking", endpoint="utm_settings", view_func=settings_page, methods=["GET", "POST"])
     from .reports import reports
     app.add_url_rule("/s/reports", view_func=reports)
     from .notifications import notifications
@@ -276,6 +281,8 @@ def create_app(config_object=Config):
             else:
                 workspace = Workspace(name=name)
                 db.session.add(workspace)
+                if g.get("user"):
+                    g.user.workspaces.append(workspace)
             db.session.flush()
             key = workspace.id
             created = workspace.created_at.strftime("%d/%m/%Y")

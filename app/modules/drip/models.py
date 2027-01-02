@@ -60,6 +60,8 @@ class DripMessage(db.Model):
     sequence_id = db.Column(db.Integer, db.ForeignKey("drip_sequences.id", ondelete="CASCADE"), nullable=False)
     contact_id = db.Column(db.String(36), db.ForeignKey("contacts.id", ondelete="CASCADE"), nullable=False)
     links = db.Column(db.JSON, nullable=False)
+    track_opens = db.Column(db.Boolean, nullable=False, server_default=db.true())
+    track_clicks = db.Column(db.Boolean, nullable=False, server_default=db.true())
     opened = db.Column(db.Boolean, nullable=False, default=False)
     clicked = db.Column(db.Boolean, nullable=False, default=False)
 
@@ -84,6 +86,14 @@ class Sequence(db.Model):
     calendar_id = db.Column(db.Integer, db.ForeignKey("drip_calendars.id", name="fk_drip_calendar"))
     calendar = db.relationship(DripCalendar)
     next_slot = db.Column(db.DateTime(timezone=True))
+
+    @property
+    def tracking(self):
+        return {key: (self.audience or {}).get(key, True) for key in ("track_opens", "track_clicks")}
+
+    @property
+    def one_per_company(self):
+        return (self.audience or {}).get("one_per_company", False)
 
     @property
     def stop_on_reply(self):

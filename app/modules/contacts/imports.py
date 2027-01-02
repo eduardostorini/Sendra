@@ -31,6 +31,10 @@ ALIASES = {
     "domain": "company_domain", "company": "company_name", "email_address": "email",
     "nome_completo": "full_name", "name": "full_name", "firstname": "first_name",
     "lastname": "last_name", "emailaddress": "email",
+    "company_url": "website",
+    "job_position": "job_title", "company_industry": "industry",
+    "company's_country": "company_country", "company\u2019s_country": "company_country",
+    "linked_in": "linkedin", "linked_in_url": "linkedin", "linkedin_url": "linkedin",
 }
 
 
@@ -84,7 +88,7 @@ def preview(raw, extension, header):
     for i, column in enumerate(columns):
         field = suggest(column) or names.get(field_key(column), "")
         suggestions.append(field if field not in suggestions else "")
-    return dict(columns=columns, suggestions=suggestions, fields=FIELDS + list(custom), labels=custom,
+    return dict(columns=columns, suggestions=suggestions, fields=FIELDS + list(custom), labels={**custom, "linkedin": "LinkedIn"},
                 samples=[[str(value or "")[:100] for value in row[:len(columns)]] for row in samples])
 
 

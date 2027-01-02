@@ -18,7 +18,7 @@ import nh3
 from ..emails.footer import PlainSignature
 from .delivery import dispatch, recipients, today
 from .calendars import calendars, next_open
-from ..emails.mailbox import configured
+from ..emails.mailbox import configured, tracking_base
 from .models import DripSettings, Enrollment, SendingAccount, Sequence
 from ..segments.models import Segment
 
@@ -57,7 +57,7 @@ def workspace_sequences():
 def serialize(item):
     return dict(id=item.id, name=item.name, calendar_id=item.calendar_id, account_id=item.account_id, list_id=item.list_id, steps=item.steps,
                 status=item.status, revision=item.revision, list_ids=item.list_ids,
-                exclude_ids=item.exclude_ids, added_ids=item.added_ids, stop_on_reply=item.stop_on_reply)
+                exclude_ids=item.exclude_ids, added_ids=item.added_ids, stop_conversion=bool((item.audience or {}).get('stop_conversion')), stop_on_reply=item.stop_on_reply, one_per_company=item.one_per_company, **item.tracking)
 
 
 @drip_bp.get("", strict_slashes=False)
@@ -81,7 +81,7 @@ def editor():
         sample={**SAMPLE, "domain": "example.org"}, smtp=bool(current_app.config["SMTP_HOST"]),
         accounts=[dict(id=a.id, address=a.address, sender=a.sender, is_default=a.is_default,
                        smtp=configured(a), host=a.outgoing_service,
-                       imap=bool((a.mail_settings or {}).get("imap_host")),
+                       tracking_available=bool(tracking_base(a)), imap=bool((a.mail_settings or {}).get("imap_host")),
                        separate_reply=bool(a.reply_to and a.reply_to.lower() != a.address.lower()),
                        daily_limit=a.daily_limit, used=a.used if a.day == day else 0) for a in accounts],
     )
@@ -190,6 +190,8 @@ def validate_steps(steps):
             if match[1].lower() not in allowed:
                 raise ValueError(f"Unknown variable: {match[1]}")
         result.append(dict(day=day, subject=subject, body=body))
+        if step.get("utm_mode") in ("on", "off"):
+            result[-1]["utm_mode"] = step["utm_mode"]
         if rich:
             result[-1]["body_html"] = rich
     return result
@@ -209,21 +211,70 @@ def selection(data, item=None):
     return list(dict.fromkeys(include)), list(dict.fromkeys(exclude))
 
 
-def save_audience(item, include, exclude, stop_on_reply):
+def save_audience(item, include, exclude, stop_on_reply, tracking, one_per_company=False):
     original = set(item.list_ids) - set(item.added_ids)
     added = sorted(set(include) - original) if item.status == "Paused" else []
     item.list_id = include[0]
-    item.audience = dict(include=include, exclude=exclude, added=added, stop_on_reply=stop_on_reply)
+    item.audience = dict({k:v for k,v in (item.audience or {}).items() if k in ("stop_conversion","calendar_zone")}, include=include, exclude=exclude, added=added, stop_on_reply=stop_on_reply, one_per_company=one_per_company, **tracking)
 
 
-def candidates(item, include, exclude):
+def company_filter(rows, pending, previous, sent):
+    from app.extensions import workspace_key
+    from app.saturation import identity
+    from ..contacts.company_sync import workspace_domains
+    from ..segments.models import SegmentAttributes
+    from sqlalchemy.orm import load_only
+
+    ignored = workspace_domains(workspace_key())
+    pending_set = set(pending)
+    keys = list(previous) + [key for key, _ in rows]
+    companies = {}
+    created = {}
+    for offset in range(0, len(keys), 2000):
+        query = (select(Contact, SegmentAttributes.attributes)
+                 .outerjoin(SegmentAttributes, SegmentAttributes.contact_id == Contact.id)
+                 .options(load_only(Contact.id, Contact.company_name, Contact.company_domain,
+                                    Contact.website, Contact.email, Contact.created_at))
+                 .where(Contact.workspace_id == workspace_key(), Contact.id.in_(keys[offset:offset+2000])))
+        for contact, attrs in db.session.execute(query):
+            companies[contact.id] = identity(contact, attrs or {}, ignored)
+            created[contact.id] = contact.created_at
+
+    # An earlier send reserves its company even if the contact left the list.
+    # Prefer an eligible follow-up over other recipients with prior sends.
+    def priority(key):
+        state = previous.get(key, (None, None))[1]
+        rank = (0 if state == "Sending" else 1 if key in sent else
+                2 if key in pending_set else 3 if key not in previous else 4)
+        return rank, key not in pending_set, created[key], key
+
+    claimed, duplicates = set(), set()
+    for key in sorted(companies, key=priority):
+        company = companies[key]
+        state = previous.get(key, (None, None))[1]
+        if not company or (state and state not in ("Sending", "Pending", "Paused") and key not in sent):
+            continue
+        if company in claimed:
+            if state in (None, "Pending", "Paused"):
+                duplicates.add(key)
+        else:
+            claimed.add(company)
+    return duplicates
+
+
+def candidates(item, include, exclude, one_per_company=None):
+    if one_per_company is None:
+        one_per_company = bool(item and item.one_per_company)
+    sent = set()
     paused = item and item.status == "Paused"
     previous = {}
     used = set()
     if paused:
-        for key, email, state in db.session.execute(select(
-                Enrollment.contact_id, Enrollment.address, Enrollment.status
+        for key, email, state, step in db.session.execute(select(
+                Enrollment.contact_id, Enrollment.address, Enrollment.status, Enrollment.step
         ).where(Enrollment.sequence_id == item.id)):
+            if step > 0:
+                sent.add(key)
             previous[key] = (email, state)
             used.add(email.strip().lower())
     pending = []
@@ -241,7 +292,9 @@ def candidates(item, include, exclude):
             if key not in previous and normalized not in used:
                 rows.append((key, email))
                 used.add(normalized)
-    return rows, sorted(pending)
+    duplicates = company_filter(rows, pending, previous, sent) if one_per_company else set()
+    return ([(key, email) for key, email in rows if key not in duplicates],
+            sorted(set(pending) - duplicates), sorted(duplicates))
 
 
 @drip_bp.post("/audience")
@@ -254,8 +307,54 @@ def audience_count():
         include, exclude = selection(data, item)
     except ValueError as exc:
         return jsonify(error=str(exc)), 400
-    rows, pending = candidates(item, include, exclude)
-    return jsonify(new=len(rows), continuing=len(pending))
+    limit = data.get("one_per_company", item.one_per_company if item else False)
+    if type(limit) is not bool:
+        return jsonify(error="Invalid company limit."), 400
+    rows, pending, duplicates = candidates(item, include, exclude, limit)
+    return jsonify(new=len(rows), continuing=len(pending), company_skipped=len(duplicates))
+
+
+@drip_bp.get("/<int:key>/email-results")
+def email_results(key):
+    from app.extensions import workspace_key
+    from app.saturation import Event
+    from .models import DripMessage
+
+    item = workspace_sequences().filter(Sequence.id == key, Segment.workspace_id == workspace_key()).first_or_404()
+    rows = [dict(sent=0, pending=0, failed=0, skipped=0, replies=0, open_total=0, click_total=0, opened=0, clicked=0)
+            for _ in item.steps]
+    counts = select(Enrollment.step, Enrollment.status, func.count()).where(
+        Enrollment.sequence_id == key).group_by(Enrollment.step, Enrollment.status)
+    for step, status, count in db.session.execute(counts):
+        for row in rows[:step]:
+            row["sent"] += count
+        if status == "Replied" and 0 < step <= len(rows):
+            rows[step - 1]["replies"] += count
+        elif step < len(rows) and status in ("Pending", "Sending", "Failed", "Skipped"):
+            rows[step]["pending" if status == "Sending" else status.lower()] += count
+
+    # Tracking tokens have no step number. Only use complete sent histories.
+    history = select(
+        Event.person, Event.detail["provider_token"].as_string().label("token"),
+        func.row_number().over(partition_by=Event.person, order_by=Event.id).label("position"),
+        func.count().over(partition_by=Event.person).label("total")
+    ).where(Event.workspace_id == workspace_key(), Event.campaign == f"drip:{key}",
+            Event.state == "sent").subquery()
+    h = history.c
+    engagement = (select(h.position, func.count().filter(DripMessage.track_opens),
+                         func.count().filter(DripMessage.track_clicks),
+                         func.count().filter(DripMessage.track_opens, DripMessage.opened),
+                         func.count().filter(DripMessage.track_clicks, DripMessage.clicked))
+                  .select_from(history)
+                  .join(Enrollment, db.and_(Enrollment.sequence_id == key, Enrollment.contact_id == h.person,
+                                            Enrollment.step == h.total))
+                  .join(DripMessage, db.and_(DripMessage.token == h.token, DripMessage.sequence_id == key,
+                                             DripMessage.contact_id == h.person))
+                  .group_by(h.position))
+    for position, open_total, click_total, opened, clicked in db.session.execute(engagement):
+        if position <= len(rows):
+            rows[position - 1].update(open_total=open_total, click_total=click_total, opened=opened, clicked=clicked)
+    return render_template("drip/email_results.html", item=item, rows=rows), 200, {"Cache-Control": "private, no-store"}
 
 
 @drip_bp.get("/<int:key>/progress")
@@ -283,8 +382,15 @@ def save():
                                     or not calendars().filter_by(id=calendar_id).first()):
         return jsonify(error="Select a calendar in this workspace."), 400
     if item.calendar_id != calendar_id:
+        item.audience = {k:v for k,v in (item.audience or {}).items() if k!="calendar_zone"}
         item.calendar_id = calendar_id
         item.next_slot = None
+    one_per_company = data.get("one_per_company", item.one_per_company)
+    if type(one_per_company) is not bool:
+        return jsonify(error="Invalid company limit."), 400
+    tracking = {key: data.get(key, default) for key, default in item.tracking.items()}
+    if any(type(value) is not bool for value in tracking.values()):
+        return jsonify(error="Invalid tracking setting."), 400
     stop_on_reply = data.get("stop_on_reply", item.stop_on_reply)
     if type(stop_on_reply) is not bool:
         return jsonify(error="Invalid reply setting."), 400
@@ -292,6 +398,10 @@ def save():
         include, exclude = selection(data, item)
     except ValueError as exc:
         return jsonify(error=str(exc)), 400
+    stop_conversion = data.get("stop_conversion", bool((item.audience or {}).get("stop_conversion")))
+    if type(stop_conversion) is not bool:
+        return jsonify(error="Invalid conversion setting."), 400
+    item.audience = {**(item.audience or {}), "stop_conversion":stop_conversion}
     if item.status == "Paused":
         try:
             steps = validate_steps(data.get("steps"))
@@ -300,8 +410,8 @@ def save():
         if (any(data.get(field, getattr(item, field)) != getattr(item, field)
                 for field in ("name", "account_id"))
                 or [s["day"] for s in steps] != [s["day"] for s in item.steps]):
-            return jsonify(error="Only calendars, lists, reply settings, subjects and messages can change while paused."), 400
-        save_audience(item, include, exclude, stop_on_reply)
+            return jsonify(error="Only calendars, lists, tracking, reply settings, subjects and messages can change while paused."), 400
+        save_audience(item, include, exclude, stop_on_reply, tracking, one_per_company)
         item.revision += 1
         item.steps = steps
         db.session.commit()
@@ -328,7 +438,7 @@ def save():
         item.name = clean_text(data.get("name"), 160)
         if not item.name:
             raise ValueError("Enter a campaign name.")
-        save_audience(item, include, exclude, stop_on_reply)
+        save_audience(item, include, exclude, stop_on_reply, tracking, one_per_company)
         item.steps = validate_steps(data.get("steps"))
     except ValueError as exc:
         return jsonify(error=str(exc)), 400
@@ -350,7 +460,8 @@ def copy_campaign(key):
         return redirect(url_for(".editor"), code=303)
     draft = Sequence(name=("Copy of " + source.name)[:160], account_id=source.account_id,
                      list_id=source.list_id, calendar_id=source.calendar_id, steps=deepcopy(source.steps), status="Draft")
-    save_audience(draft, source.list_ids, source.exclude_ids, source.stop_on_reply)
+    save_audience(draft, source.list_ids, source.exclude_ids, source.stop_on_reply, source.tracking, source.one_per_company)
+    draft.audience = {**draft.audience, **{k:v for k,v in (source.audience or {}).items() if k in ("stop_conversion","calendar_zone")}}
     db.session.add(draft)
     db.session.commit()
     return redirect(url_for(".editor", id=draft.id), code=303)
@@ -378,8 +489,8 @@ def status(key):
             selection(serialize(item))
         except ValueError as exc:
             return jsonify(error=str(exc)), 400
-        if item.status == "Draft" or item.added_ids or data.get("preview") or data.get("review"):
-            rows, pending = candidates(item, item.list_ids, item.exclude_ids)
+        if item.status == "Draft" or item.one_per_company or item.added_ids or data.get("preview") or data.get("review"):
+            rows, pending, duplicates = candidates(item, item.list_ids, item.exclude_ids)
             if not rows and not pending and not data.get("preview"):
                 return jsonify(error="No eligible contacts in this list."), 400
             from app.saturation_views import simulate, simulation_steps
@@ -397,8 +508,9 @@ def status(key):
                     return jsonify(error="Choose a future start time with a time zone."),400
             zone = ZoneInfo(DripSettings.timezone_name())
             week = item.calendar.windows if item.calendar else None
+            calendar_zone = ZoneInfo((item.audience or {}).get("calendar_zone",str(zone)))
             if week:
-                earliest = (requested or now()).astimezone(zone)
+                earliest = (requested or now()).astimezone(calendar_zone)
                 opening = next_open(week, earliest)
                 if opening > earliest:
                     requested = opening.astimezone(timezone.utc)
@@ -408,7 +520,7 @@ def status(key):
             source = item.list_id if len(item.list_ids) == 1 and not item.exclude_ids else None
 
             def signature(planned):
-                payload = (item.id, item.revision, week, data.get("start_at"), plan, pending,
+                payload = (item.id, item.revision, week, data.get("start_at"), plan, pending, duplicates,
                            [(key, email) for key, email in rows if key in planned])
                 return hashlib.sha256(repr(payload).encode()).hexdigest()
 
@@ -419,7 +531,7 @@ def status(key):
                         if "result" in step:
                             planned = step["planned_ids"]
                             yield dict(impact=step["result"], new=len(planned), continuing=len(pending),
-                                       review=signature(planned))
+                                       company_skipped=len(duplicates), review=signature(planned))
                         else:
                             yield step
                 if data.get("live"):
@@ -436,7 +548,7 @@ def status(key):
                 return jsonify(error="All contacts are on hold or blocked."),400
             if rows:
                 if week:
-                    dates = {key: next_open(week, date.astimezone(zone)).astimezone(timezone.utc)
+                    dates = {key: next_open(week, date.astimezone(calendar_zone)).astimezone(timezone.utc)
                              for key, date in dates.items()}
                 start = requested.astimezone(zone).date() if requested else today()
                 instant = now()
@@ -445,6 +557,13 @@ def status(key):
                          scheduled_at=dates[contact_id] if dates[contact_id] > instant else None)
                     for contact_id, email in rows
                 ])
+            if duplicates and item.status == "Paused":
+                for offset in range(0, len(duplicates), 2000):
+                    db.session.execute(db.update(Enrollment).where(
+                        Enrollment.sequence_id == item.id,
+                        Enrollment.contact_id.in_(duplicates[offset:offset+2000]),
+                        Enrollment.status.in_(("Pending", "Paused"))
+                    ).values(status="Skipped", finished_at=now(), last_error="One contact per company"))
             if item.added_ids:
                 item.audience = {**item.audience, "added": []}
         item.status = "Active"

@@ -1,0 +1,51 @@
+{% extends 'layouts/base.html' %}
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static',filename='css/email_tracking.css',v='compact1') }}">
+<div class="et">
+  <header>
+    <div><h1>Email Tracking</h1>
+      {% if person %}<a href="{{ url_for('contacts.detail', contact_id=person.id) }}">{{ person.full_name }} ↗</a> · <a href="{{ url_for('email_tracking',tab=tab) }}">All contacts</a>
+      {% else %}<p>One entry per tracked email and contact in each tab.</p>{% endif %}
+    </div>
+    {% if not person %}
+    <form><input type="hidden" name="tab" value="{{ tab }}"><input type="search" aria-label="Search contacts" name="q" value="{{ term }}" placeholder="Name or email"><button class="btn">Search</button>
+    {% if term %}<a href="{{ url_for('email_tracking',tab=tab) }}">Clear</a>{% endif %}</form>
+    {% endif %}
+  </header>
+  {% set cid=person.id if person else none %}
+  <nav aria-label="Email events">
+    {% for key,icon in [('opens','mail-open'),('clicks','mouse-pointer-click'),('bounces','mail-warning')] %}
+    <a href="{{ url_for('email_tracking',tab=key,contact=cid,q=term) }}" {% if tab==key %}aria-current="page"{% endif %}>
+      <i data-lucide="{{ icon }}"></i>{{ key|title }} <b>{{ '{:,}'.format(counters[loop.index0]) }}</b>
+    </a>
+    {% endfor %}
+  </nav>
+  <section>
+    <div class="et-row et-head"><span>Contact</span><span>Subject & campaign</span><span>Send date</span><span>Activity</span><span>Message</span></div>
+    {% for row in rows %}
+    <article>
+      <div class="et-row">
+        <div><a href="{{ url_for('contacts.detail',contact_id=row.person) }}">{{ row.name or row.email or 'Contact' }}</a>
+        {% if not person %}<a class="et-filter" href="{{ url_for('email_tracking',contact=row.person,tab=tab) }}">All activity →</a>{% endif %}<small>{{ row.address or '' }}</small></div>
+        <div><b>{{ row.subject or 'No subject' }}</b><small>{{ row.campaign }}</small>
+          {% if row.bounces and row.reason %}<small>{{ row.reason }}</small>{% endif %}</div>
+        <div>{{ local_time(row.stamp).strftime('%d %b %Y · %H:%M') if row.stamp else 'Date unavailable' }}</div>
+        <div class="et-flags">{% if row.opens %}<span>Opened</span>{% endif %}{% if row.clicks %}<span>Clicked</span>{% endif %}{% if row.bounces %}<span class="et-bounce">Bounced</span>{% endif %}</div>
+      </div>
+      {% if row.draft %}
+      <details ontoggle="if(this.open){const frame=this.querySelector('iframe');if(!frame.hasAttribute('src'))frame.src=frame.dataset.src}">
+        <summary aria-label="Preview email">Preview</summary>
+        <p>Current campaign version with current contact details. The original message may differ. External images are blocked.</p>
+        <iframe title="Email preview" sandbox data-src="{{ url_for('tracking_preview',contact_id=row.person,draft_id=row.draft) }}"></iframe>
+      </details>
+      {% else %}<small>Not archived</small>{% endif %}
+    </article>
+    {% else %}<p class="et-empty">No {{ tab }} recorded for {{ 'this contact' if person else ('these search results' if term else 'this workspace') }}.</p>{% endfor %}
+  </section>
+  {% if total>25 %}<footer>
+    {% if page>1 %}<a href="{{ url_for('email_tracking',tab=tab,contact=cid,q=term,page=page-1) }}">← Previous</a>{% endif %}
+    <span>{{ (page-1)*25+1 }}–{{ (page-1)*25+rows|length }} of {{ total }}</span>
+    {% if page*25<total %}<a href="{{ url_for('email_tracking',tab=tab,contact=cid,q=term,page=page+1) }}">Next →</a>{% endif %}
+  </footer>{% endif %}
+</div>
+{% endblock %}

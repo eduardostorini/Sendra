@@ -1,0 +1,22 @@
+{% set links = [('overview','Email overview'),('automations','Automations'),('sales','Sales engagement'),('contact-trends','Contact trends'),('contact-performance','Contact performance'),('fields','Field analysis'),('locations','Geolocated contacts'),('campaigns','Campaigns'),('whatsapp','WhatsApp'),('site','Website'),('deals','Deals'),('revenue','Marketing revenue')] %}
+<style>
+.report-tree summary{cursor:pointer;list-style:none}
+.report-tree summary::-webkit-details-marker{display:none}
+.report-tree summary svg:last-child{margin-left:auto;width:14px}
+.report-tree[open] summary svg:last-child{transform:rotate(180deg)}
+.report-tree .report-child{height:auto;min-height:32px;padding:6px 8px 6px 14px;margin-left:19px;border-left:1px solid var(--line);font-size:12px;white-space:normal}
+.report-tree .report-contact{margin-left:30px}
+.report-tree small{display:block;margin:12px 0 5px 32px;color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.08em}
+.sidebar-collapsed .report-tree{display:none}
+.app-shell:not(.sidebar-collapsed) .report-shortcut{display:none}
+</style>
+<a class="nav-item report-shortcut {{ 'active' if active=='reports' }}" href="/s/reports" title="Reports" aria-label="Reports"><i data-lucide="chart-column"></i></a>
+<details class="report-tree" {% if active=='reports' %}open{% endif %} ontoggle="if(this.open) (this.querySelector('[aria-current]') || this).scrollIntoView({block:'center'})">
+  <summary class="nav-item {{ 'active' if active=='reports' }}"><i data-lucide="chart-column"></i>Reports<i data-lucide="chevron-down"></i></summary>
+  {% for key,name in links %}
+    {% if key=='contact-trends' %}<small>Contacts</small>{% elif key=='campaigns' %}<small>Channels & revenue</small>{% endif %}
+    {% set selected = active=='reports' and view|default('overview')==key %}
+    <a class="nav-item report-child {{ 'report-contact' if loop.index in [4,5,6,7] }} {{ 'active' if selected }}" {% if selected %}aria-current="page"{% endif %}
+       href="{{ url_for('reports',view=key,days=days if active=='reports' and days is defined else 30) }}">{{ name }}</a>
+  {% endfor %}
+</details>

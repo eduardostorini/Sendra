@@ -1,5 +1,5 @@
 {% extends "layouts/base.html" %}
-{% macro link(p, key=none, mode=none) %}{{ url_for('mail_box.index',account=account.id,page=p,q=q,unread=unread if mode is none else mode,key=key) }}{% endmacro %}
+{% macro link(p, key=none, mode=none) %}{{ url_for('mail_box.index',account=account.id,folder='bounces' if bounces else none,page=p,q=q,unread=unread if mode is none else mode,key=key) }}{% endmacro %}
 {% macro icon(name) %}<i data-lucide="{{name}}" aria-hidden="true"></i>{% endmacro %}
 {% macro avatar(row) %}<span class="mb-avatar" style="--h:{{(row.address|length * 47) % 360}}">{{row.address[:1]|upper}}</span>{% endmacro %}
 {% block content %}
@@ -67,10 +67,10 @@
 </style>
 <div class="mb">
 <div class="mb-line mb-spread">
-<div class="mb-line"><h1>Mail Box</h1>{% if account %}<span class="mb-count" title="Respostas nesta página">{{rows|length}}</span>{% endif %}</div>
+<div class="mb-line"><h1>Mail Box</h1>{% if account %}<span class="mb-count" title="{{'Bounces on this page' if bounces else 'Respostas nesta página'}}">{{rows|length}}</span>{% endif %}</div>
 {% if account %}
 <form class="mb-line mb-account">
-<input type="hidden" name="unread" value="{{unread}}">
+{% if bounces %}<input type="hidden" name="folder" value="bounces">{% endif %}<input type="hidden" name="unread" value="{{unread}}">
 <select name="account" aria-label="Conta de e-mail" onchange="this.form.submit()">{% for a in accounts.values() %}<option value="{{a.id}}" {{ 'selected' if a.id==account.id }}>{{a.address}}</option>{% endfor %}</select>
 <a class="mb-tool" href="{{link(page)}}" title="Atualizar caixa de entrada" aria-label="Atualizar">{{icon('refresh-cw')}}</a>
 </form>
@@ -82,26 +82,30 @@
 {% if error %}<p role="alert">{{error}}</p>{% endif %}
 <div class="mb-frame {{'mb-open' if detail}}">
 <div class="mb-list">
+<nav class="mb-tabs" aria-label="Mail folders">
+<a href="{{url_for('mail_box.index',account=account.id,unread=unread)}}" {% if not bounces %}aria-current="page"{% endif %}>Replies</a>
+<a href="{{url_for('mail_box.index',account=account.id,folder='bounces',unread=0)}}" {% if bounces %}aria-current="page"{% endif %}>Bounces</a>
+</nav>
 <form class="mb-line mb-search">
-<input type="hidden" name="account" value="{{account.id}}"><input type="hidden" name="unread" value="{{unread}}">
-{{icon('search')}}<input type="search" name="q" value="{{q}}" maxlength="150" placeholder="Buscar nesta página" aria-label="Buscar nome, e-mail ou assunto nesta página">
-{% if q %}<a href="{{url_for('mail_box.index',account=account.id,page=page,unread=unread)}}" aria-label="Limpar busca">{{icon('x')}}</a>{% endif %}
+<input type="hidden" name="account" value="{{account.id}}">{% if bounces %}<input type="hidden" name="folder" value="bounces">{% endif %}<input type="hidden" name="unread" value="{{unread}}">
+{{icon('search')}}<input type="search" name="q" value="{{q}}" maxlength="150" placeholder="{{'Search bounces' if bounces else 'Buscar nesta página'}}" aria-label="{{'Search recipients or error codes' if bounces else 'Buscar nome, e-mail ou assunto nesta página'}}">
+{% if q %}<a href="{{url_for('mail_box.index',account=account.id,folder='bounces' if bounces else none,page=page,unread=unread)}}" aria-label="Limpar busca">{{icon('x')}}</a>{% endif %}
 <input type="hidden" name="page" value="{{page}}"><button aria-label="Buscar">{{icon('arrow-right')}}</button>
 </form>
-<div class="mb-tabs"><a href="{{link(1,none,1)}}" {% if unread %}aria-current="page"{% endif %}>Não lidas</a><a href="{{link(1,none,0)}}" {% if not unread %}aria-current="page"{% endif %}>Todas as respostas</a></div>
-<nav class="mb-scroll" aria-label="Respostas de contatos">
+<div class="mb-tabs"><a href="{{link(1,none,1)}}" {% if unread %}aria-current="page"{% endif %}>Não lidas</a><a href="{{link(1,none,0)}}" {% if not unread %}aria-current="page"{% endif %}>{{'All bounces' if bounces else 'Todas as respostas'}}</a></div>
+<nav class="mb-scroll" aria-label="{{'Delivery reports' if bounces else 'Respostas de contatos'}}">
 {% for row in rows %}
 {% set person=row.contacts.values()|first %}
 <a class="mb-row" href="{{link(page,row.key)}}" {% if row==detail %}aria-current="true"{% endif %}>
 {{avatar(row)}}<span class="mb-info">
 <span class="mb-line mb-spread"><b>{{(person.first_name ~ ' ' ~ (person.last_name or ''))|trim or row.address}}</b><time title="{{row.date}}">{{row.date[:16]}}</time></span>
-<span class="mb-subject">{{row.subject}}</span><small>{{row.address}}</small></span></a>
+<span class="mb-subject">{% if bounces %}<strong style="color:var(--accent)">{{row.kind}} · {{row.code}}</strong>{% else %}{{row.subject}}{% endif %}</span><small>{{row.address}}</small></span></a>
 {% else %}
-<div class="mb-center">{{icon('inbox')}}<h3>{{'Nenhum resultado' if q else 'Nenhuma resposta nesta página'}}</h3><p>Somente respostas de contatos cadastrados aparecem aqui.</p>
-{% if q %}<a href="{{url_for('mail_box.index',account=account.id,page=page,unread=unread)}}">Limpar busca</a>{% elif unread %}<a href="{{link(1,none,0)}}">Ver todas as respostas</a>{% endif %}</div>
+<div class="mb-center">{{icon('inbox')}}<h3>{{'Nenhum resultado' if q else 'No bounces on this page' if bounces else 'Nenhuma resposta nesta página'}}</h3><p>{{'Only delivery reports for saved contacts appear here.' if bounces else 'Somente respostas de contatos cadastrados aparecem aqui.'}}</p>
+{% if q %}<a href="{{url_for('mail_box.index',account=account.id,folder='bounces' if bounces else none,page=page,unread=unread)}}">Limpar busca</a>{% elif unread %}<a href="{{link(1,none,0)}}">{{'View all bounces' if bounces else 'Ver todas as respostas'}}</a>{% endif %}</div>
 {% endfor %}
 </nav>
-<div class="mb-line mb-spread mb-pager"><small>Página {{page}} · {{rows|length}} {{'resposta' if rows|length==1 else 'respostas'}}</small><div class="mb-line">
+<div class="mb-line mb-spread mb-pager"><small>Página {{page}} · {{rows|length}} {% if bounces %}{{"bounce" if rows|length==1 else "bounces"}}{% else %}{{'resposta' if rows|length==1 else 'respostas'}}{% endif %}</small><div class="mb-line">
 {% if page>1 %}<a class="mb-tool" href="{{link(page-1)}}" aria-label="Anterior">{{icon('chevron-left')}}</a>{% endif %}
 {% if more %}<a class="mb-tool" href="{{link(page+1)}}" aria-label="Próxima">{{icon('chevron-right')}}</a>{% endif %}
 </div></div>
@@ -111,21 +115,36 @@
 {% if detail %}<a class="mb-tool" href="{{link(page)}}" aria-label="Voltar à lista" title="Voltar à lista">{{icon('x')}}</a>{% else %}<span class="mb-line mb-muted" style="height:36px">{{icon('eye-off')}} Sem marcar como lida</span>{% endif %}</div>
 {% if detail %}
 <div class="mb-scroll mb-letter">
+{% if bounces %}
+<h2>{{detail.kind}}{% if detail.code %} · {{detail.code}}{% endif %}</h2>
+<p><b>{{detail.address}}</b></p><small>{{detail.date}} · {{detail.subject}}</small>
+<pre>{{detail.reason or 'No diagnostic supplied by the mail server.'}}</pre>
+<p>{% if detail.delayed %}Delivery was delayed. The server may retry automatically.
+{% elif detail.code == '5.1.1' %}The server reports an unknown mailbox. Verify the address before sending again.
+{% elif detail.code.startswith('5.7.') %}The server rejected this message under its delivery policy. Check sender authentication and reputation.
+{% elif detail.kind == 'Soft bounce' %}Temporary delivery issue. Check the diagnostic before retrying.
+{% else %}Review the server diagnostic before sending again.{% endif %}</p>
+<small>Analysis only. Contact status and campaigns are unchanged.</small>
+{% else %}
 <h2>{{detail.subject}}</h2>
 <div class="mb-line mb-from">{{avatar(detail)}}<div class="mb-info"><strong>{{detail.address}}</strong><small>Para {{account.address}}</small></div><small>{{detail.date}}</small></div>
 <pre>{{detail.body}}</pre>
 <small>Prévia de até 256 KB. A leitura no servidor permanece inalterada.</small>
+{% endif %}
 </div>
 <div class="mb-crm">
 <div class="mb-line" style="flex-wrap:wrap">{{icon('contact')}}{% for c in detail.contacts.values() %}<a href="{{url_for('contacts.detail',contact_id=c.id)}}">{{c.first_name}} {{c.last_name or ''}} · Ver cadastro ↗</a>{% endfor %}</div>
-<form class="mb-line" method="post">
+{% if not bounces %}<form class="mb-line" method="post">
 <input type="hidden" name="csrf_token" value="{{csrf_token()}}">
 <select name="contact" aria-label="Contato">{% for c in detail.contacts.values() %}<option value="{{c.id}}">{{c.first_name}} {{c.last_name or ''}} · {{c.email or c.secondary_email}}</option>{% endfor %}</select>
 <select name="deal" aria-label="Deal"><option value="">Somente contato</option>{% for d in deals %}<option value="{{d.id}}">{{d.name}} · #{{d.id}}</option>{% endfor %}</select>
 <button class="mb-primary">Vincular resposta</button>
 </form>
 <small>O histórico recebe remetente, assunto e data. Selecionar um deal também adiciona o contato a ele.</small>
+{% endif %}
 </div>
+{% elif bounces %}
+<div class="mb-center">{{icon('mail-warning')}}<h2>Select a bounce</h2><p>Review the failed recipient, delivery status and server diagnostic.</p></div>
 {% else %}
 <div class="mb-center">{{icon('mail-open')}}<h2>Selecione uma resposta</h2><p>Abra uma resposta para ver a mensagem e vinculá-la a um contato ou deal.</p></div>
 {% endif %}

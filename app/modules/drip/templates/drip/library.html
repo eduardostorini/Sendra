@@ -30,7 +30,11 @@
           {% set link = url_for('.editor', id=item.id) %}
           <tr>
             <td><a href="{{ link }}">{{ item.name }}</a><small>{{ list_name }}{% if item.list_ids|length > 1 %} + {{ item.list_ids|length - 1 }} more{% endif %}{% if item.exclude_ids %} · {{ item.exclude_ids|length }} excluded lists{% endif %}</small>
-              <small>{{ item.account.address if item.account else 'No sender' }}</small></td>
+              <small>{{ item.account.address if item.account else 'No sender' }}</small>
+              <button type="button" class="btn compact" style="margin-top:6px" aria-expanded="false"
+                      aria-controls="results-{{ item.id }}" data-results="{{ url_for('.email_results', key=item.id) }}">
+                <span aria-hidden="true">▸</span> Email results
+              </button></td>
             <td><span class="dr-status {{ item.status|lower }}">{{ item.status }}</span></td>
             <td>{{ item.steps|length }}</td>
             {% for key in ['total', 'pending', 'Completed', 'sent', 'Replied', 'Failed', 'Skipped'] %}
@@ -62,6 +66,7 @@
               {% endif %}
             </div></td>
           </tr>
+          <tr hidden id="results-{{ item.id }}"><td colspan="12" aria-live="polite" style="background:var(--bg);white-space:normal"></td></tr>
         {% else %}
           <tr><td colspan="12" class="dr-empty">
             {% if term %}No campaigns match your search.
@@ -84,4 +89,4 @@
   </div>
 </section>
 {% endblock %}
-{% block scripts %}<script defer src="{{ url_for('static',filename='js/drip.js',v='library') }}"></script>{% endblock %}
+{% block scripts %}<script defer src="{{ url_for('static',filename='js/drip.js',v='email-results-1') }}"></script>{% endblock %}
